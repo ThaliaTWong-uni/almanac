@@ -395,7 +395,7 @@ body {
   border: 2px solid var(--bg);
 }
 
-.axis-dot.exp { background: var(--habit); }
+.axis-dot.exp { background: var(--principle); }
 .axis-dot.thought { background: var(--accent); }
 
 .dual-entry {

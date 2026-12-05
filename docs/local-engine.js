@@ -43,12 +43,14 @@ function createEmptyState() {
     goals: [],
     beliefs: [],
     proposals: [],
-    meta: { lastAutoSynthCount: 0, lastDeepSynthCount: 0 },
+    meta: { lastAutoSynthCount: 0, lastDeepSynthCount: 0, updatedAt: now, lastSyncAt: '' },
     settings: {
       aiMode: 'llm',
       apiBaseUrl: 'https://api.deepseek.com',
       apiModel: 'deepseek-flash',
-      apiKey: ''
+      apiKey: '',
+      githubToken: '',
+      gistId: ''
     }
   };
 }
@@ -80,8 +82,176 @@ function loadState() {
   }
 }
 
-function saveState(state) {
+const GIST_FILENAME = 'meridian-cloud-data.json';
+let syncTimer = null;
+let onSyncStatusChange = () => {};
+
+function saveState(state, { skipSync = false } = {}) {
+  if (!skipSync) {
+    state.meta = { ...(state.meta || {}), updatedAt: new Date().toISOString() };
+  }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  if (!skipSync && state.settings?.githubToken) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      pushStateToGist().catch(() => {});
+    }, 1000);
+  }
+}
+
+function buildCloudPayload(state) {
+  return JSON.stringify(
+    {
+      ...state,
+      settings: {
+        aiMode: state.settings.aiMode,
+        apiBaseUrl: state.settings.apiBaseUrl,
+        apiModel: state.settings.apiModel,
+        apiKey: '',
+        githubToken: '',
+        gistId: ''
+      }
+    },
+    null,
+    2
+  );
+}
+
+async function findOrCreateMeridianGist(token, state) {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json'
+  };
+
+  if (state.settings.gistId) {
+    const check = await fetch(`https://api.github.com/gists/${state.settings.gistId}`, { headers });
+    if (check.ok) return check.json();
+  }
+
+  // Search existing secret gists
+  const listRes = await fetch('https://api.github.com/gists?per_page=50', { headers });
+  if (!listRes.ok) throw new Error(`GitHub 鉴权失败 (HTTP ${listRes.status})`);
+  const gists = await listRes.json();
+  const found = gists.find(g => g.files && g.files[GIST_FILENAME]);
+  if (found) {
+    const fullRes = await fetch(`https://api.github.com/gists/${found.id}`, { headers });
+    if (fullRes.ok) return fullRes.json();
+    return found;
+  }
+
+  // Create new private secret gist
+  const createRes = await fetch('https://api.github.com/gists', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      description: 'Meridian Personal Cognitive Model (Private Sync)',
+      public: false,
+      files: { [GIST_FILENAME]: { content: buildCloudPayload(state) } }
+    })
+  });
+  if (!createRes.ok) throw new Error(`创建私有 Gist 失败 (HTTP ${createRes.status})`);
+  return createRes.json();
+}
+
+async function pushStateToGist() {
+  const state = loadState();
+  const token = (state.settings?.githubToken || '').trim();
+  if (!token) return null;
+
+  onSyncStatusChange('同步中…');
+  try {
+    let gistId = state.settings.gistId;
+    if (!gistId) {
+      const gist = await findOrCreateMeridianGist(token, state);
+      gistId = gist.id;
+      state.settings.gistId = gistId;
+    }
+
+    const res = await fetch(`https://api.github.com/gists/${gistId}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        files: { [GIST_FILENAME]: { content: buildCloudPayload(state) } }
+      })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const syncTime = new Date().toISOString();
+    const latest = loadState();
+    latest.settings.gistId = gistId;
+    latest.meta.lastSyncAt = syncTime;
+    saveState(latest, { skipSync: true });
+    onSyncStatusChange('已同步');
+    return latest;
+  } catch (err) {
+    onSyncStatusChange(`同步失败: ${err.message}`);
+    throw err;
+  }
+}
+
+async function pullOrSyncWithGist() {
+  const local = loadState();
+  const token = (local.settings?.githubToken || '').trim();
+  if (!token) return { synced: false, state: local };
+
+  onSyncStatusChange('同步中…');
+  const gist = await findOrCreateMeridianGist(token, local);
+  const gistId = gist.id;
+  const fileObj = gist.files?.[GIST_FILENAME];
+  let remoteContent = fileObj?.content || '';
+  if (!remoteContent && fileObj?.raw_url) {
+    const rawRes = await fetch(fileObj.raw_url);
+    if (rawRes.ok) remoteContent = await rawRes.text();
+  }
+
+  let remoteState = null;
+  if (remoteContent) {
+    try {
+      remoteState = JSON.parse(remoteContent);
+    } catch {
+      remoteState = null;
+    }
+  }
+
+  const localHasData =
+    local.chatMessages.length > 0 ||
+    local.experiences.length > 0 ||
+    local.thoughts.length > 0 ||
+    local.beliefs.length > 0 ||
+    local.goals.length > 0;
+  const localTime = local.meta?.updatedAt || '';
+  const remoteTime = remoteState?.meta?.updatedAt || '';
+
+  if (remoteState && (!localHasData || remoteTime > localTime)) {
+    const merged = {
+      ...createEmptyState(),
+      ...remoteState,
+      meta: { ...(remoteState.meta || {}), lastSyncAt: new Date().toISOString() },
+      settings: {
+        ...local.settings,
+        ...(remoteState.settings || {}),
+        apiKey: local.settings.apiKey,
+        githubToken: token,
+        gistId
+      }
+    };
+    if (!Array.isArray(merged.sessions) || merged.sessions.length === 0) {
+      merged.sessions = createEmptyState().sessions;
+    }
+    saveState(merged, { skipSync: true });
+    onSyncStatusChange('已从云端拉取');
+    return { synced: true, direction: 'pull', state: merged };
+  }
+
+  // Otherwise local is newer -> push local to cloud
+  local.settings.gistId = gistId;
+  saveState(local, { skipSync: true });
+  const pushed = await pushStateToGist();
+  return { synced: true, direction: 'push', state: pushed || local };
 }
 
 function cleanSnippet(text, maxLen = 90) {
@@ -690,14 +860,26 @@ export const LocalEngine = {
     return { state };
   },
 
-  saveSettings({ aiMode, apiBaseUrl, apiModel, apiKey }) {
+  saveSettings({ aiMode, apiBaseUrl, apiModel, apiKey, githubToken }) {
     const state = loadState();
     if (aiMode) state.settings.aiMode = aiMode;
     if (apiBaseUrl !== undefined) state.settings.apiBaseUrl = apiBaseUrl;
     if (apiModel !== undefined) state.settings.apiModel = apiModel;
     if (apiKey !== undefined && apiKey !== '__KEEP__') state.settings.apiKey = apiKey;
-    saveState(state);
+    if (githubToken !== undefined && githubToken !== '__KEEP__') {
+      if (githubToken !== state.settings.githubToken) state.settings.gistId = '';
+      state.settings.githubToken = githubToken;
+    }
+    saveState(state, { skipSync: true });
     return { state };
+  },
+
+  setSyncListener(fn) {
+    onSyncStatusChange = typeof fn === 'function' ? fn : () => {};
+  },
+
+  async syncNow() {
+    return pullOrSyncWithGist();
   },
 
   resetEmpty() {
@@ -764,8 +946,8 @@ export const LocalEngine = {
 
   exportJson() {
     const s = loadState();
-    // Strip apiKey from exported backup for safety
-    const safe = { ...s, settings: { ...s.settings, apiKey: '' } };
+    // Strip credentials from exported backup for safety
+    const safe = { ...s, settings: { ...s.settings, apiKey: '', githubToken: '' } };
     return JSON.stringify(safe, null, 2);
   }
 };

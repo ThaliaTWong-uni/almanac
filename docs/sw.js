@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meridian-pwa-v1';
+const CACHE_NAME = 'meridian-pwa-v2';
 const ASSETS = [
   './',
   './index.html',

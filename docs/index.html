@@ -166,6 +166,18 @@
           <span>API Key（仅保存在当前设备本地）</span>
           <input id="set-api-key" type="password" placeholder="输入你的 DeepSeek / OpenAI API Key" />
         </label>
+
+        <div class="hairline"></div>
+
+        <label class="field">
+          <span>GitHub 私有 Gist 云同步（可选 · 永久免费）</span>
+          <input id="set-github-token" type="password" placeholder="填入仅含 gist 权限的 GitHub Token" />
+        </label>
+        <div class="row-between">
+          <span id="sync-status-label" class="muted text-xs">未开启云同步</span>
+          <button id="btn-sync-now" class="link-btn" style="color:var(--accent);" onclick="triggerManualSync()">立即同步</button>
+        </div>
+
         <button class="btn-accent" onclick="saveSettings()">保存设置</button>
 
         <div class="hairline"></div>

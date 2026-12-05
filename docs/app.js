@@ -547,6 +547,20 @@ function renderSettingsFields() {
   document.getElementById('set-api-url').value = st.apiBaseUrl || 'https://api.deepseek.com';
   document.getElementById('set-api-model').value = st.apiModel || 'deepseek-flash';
   document.getElementById('set-api-key').placeholder = st.apiKey ? '已保存（留空则保持不变）' : '输入你的 DeepSeek / OpenAI API Key';
+  const ghInput = document.getElementById('set-github-token');
+  if (ghInput) {
+    ghInput.placeholder = st.githubToken ? '已连接私有 Gist（留空保持不变）' : '填入仅含 gist 权限的 GitHub Token';
+  }
+  const syncLabel = document.getElementById('sync-status-label');
+  if (syncLabel) {
+    if (!st.githubToken) {
+      syncLabel.textContent = '未开启云同步';
+    } else if (appState.meta?.lastSyncAt) {
+      syncLabel.textContent = `已连接 · 上次同步 ${formatLocalTime(appState.meta.lastSyncAt)}`;
+    } else {
+      syncLabel.textContent = '已填 Token · 点击立即同步';
+    }
+  }
 }
 
 function openSettingsModal() {
@@ -558,19 +572,46 @@ function closeSettingsModal() {
   document.getElementById('settings-backdrop').classList.add('hidden');
 }
 
-function saveSettings() {
+async function saveSettings() {
   const key = document.getElementById('set-api-key').value.trim();
+  const ghToken = document.getElementById('set-github-token')?.value.trim() || '';
   const res = LocalEngine.saveSettings({
     aiMode: 'llm',
     apiBaseUrl: document.getElementById('set-api-url').value.trim() || 'https://api.deepseek.com',
     apiModel: document.getElementById('set-api-model').value.trim() || 'deepseek-flash',
-    apiKey: key || '__KEEP__'
+    apiKey: key || '__KEEP__',
+    githubToken: ghToken || '__KEEP__'
   });
   appState = res.state;
   document.getElementById('set-api-key').value = '';
+  if (document.getElementById('set-github-token')) document.getElementById('set-github-token').value = '';
   closeSettingsModal();
   renderAll();
-  toast('设置已保存到本机');
+  toast('设置已保存');
+  if (ghToken) {
+    triggerManualSync();
+  }
+}
+
+async function triggerManualSync() {
+  if (!appState.settings?.githubToken) {
+    toast('请先填入 GitHub Token 并保存');
+    return;
+  }
+  const label = document.getElementById('sync-status-label');
+  if (label) label.textContent = '正在与 GitHub 私有 Gist 同步…';
+  try {
+    const res = await LocalEngine.syncNow();
+    if (res?.state) {
+      appState = res.state;
+      activeSessionId = appState.sessions?.[0]?.id || null;
+      renderAll();
+      toast(res.direction === 'pull' ? '已从云端拉取最新数据' : '已同步到你的私有 Gist');
+    }
+  } catch (err) {
+    if (label) label.textContent = `同步失败：${err.message}`;
+    toast('同步失败：' + err.message);
+  }
 }
 
 function triggerDownload(filename, content, mime) {
@@ -636,6 +677,7 @@ Object.assign(window, {
   openSettingsModal,
   closeSettingsModal,
   saveSettings,
+  triggerManualSync,
   downloadMarkdown,
   downloadJson,
   importJsonBackup,
@@ -647,4 +689,22 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
+LocalEngine.setSyncListener(status => {
+  const el = document.getElementById('sync-status-label');
+  if (el && status) el.textContent = status;
+});
+
 renderAll();
+
+// Quietly sync from Private Gist on startup if configured
+if (appState.settings?.githubToken) {
+  LocalEngine.syncNow()
+    .then(res => {
+      if (res?.synced && res.direction === 'pull' && res.state) {
+        appState = res.state;
+        activeSessionId = appState.sessions?.[0]?.id || null;
+        renderAll();
+      }
+    })
+    .catch(() => {});
+}

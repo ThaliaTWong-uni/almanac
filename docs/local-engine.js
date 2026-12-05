@@ -281,6 +281,22 @@ function normalizeProposals(list) {
     }
 
     if (typeof kind === 'string' && VALID_KINDS.has(kind) && payload && typeof payload === 'object') {
+      // Normalize common LLM field aliases so text/summary/title are never blank
+      if (kind === 'thought') {
+        payload.text = payload.text || payload.summary || payload.content || payload.statement || payload.sourceQuote || '';
+      } else if (kind === 'experience') {
+        payload.summary = payload.summary || payload.text || payload.content || '';
+      } else if (kind === 'routine') {
+        payload.title = payload.title || payload.summary || payload.text || '';
+      } else if (kind === 'habit') {
+        payload.name = payload.name || payload.title || payload.summary || '';
+      } else if (kind === 'principle') {
+        payload.title = payload.title || payload.summary || payload.text || '';
+      } else if (kind === 'belief_revision' || kind === 'new_belief') {
+        payload.statement = payload.statement || payload.summary || payload.text || '';
+      } else if (kind === 'goal_revision' || kind === 'new_goal') {
+        payload.vision = payload.vision || payload.title || payload.summary || '';
+      }
       out.push({ kind, payload });
     }
   }
@@ -522,9 +538,16 @@ export const LocalEngine = {
    - routine（日常节律）：仅当用户明确说明某件事是每天固定作息时间块时才提炼。
    - belief_revision / new_belief / goal_revision / new_goal / principle：仅当从用户表达或近期变迁中能清晰归纳出个人观念、长期目标或决策原则时才提炼。
 
-数组元素必须包含 "kind" 和 "payload"，例如：
-[{"kind":"experience","payload":{"summary":"今天喝了将近两大缸水","category":"饮食","occurredAt":"12-05 00:29"}}]
-支持的 kind：experience / thought / routine / habit / principle / belief_revision / new_belief / goal_revision / new_goal。
+数组元素必须包含 "kind" 和 "payload"，严格按以下字段名返回：
+- experience: {"summary":"客观事实描述","category":"饮食|健康|工作|关系|日常","occurredAt":"MM-DD HH:mm"}
+- thought: {"text":"用户的想法或偏好","tag":"偏好|反思|随想","mood":"觉察"}
+- routine: {"timeStr":"HH:MM","title":"固定作息内容","energy":60}
+- habit: {"name":"习惯名称","cue":"触发情境","action":"行为","positive":true,"sourceQuote":"逐字摘录用户原话"}
+- principle: {"title":"原则标题","description":"说明","context":"通用","sourceQuote":"逐字摘录用户原话"}
+- new_belief: {"topic":"主题","statement":"信念表述","triggerEvent":"触发","confidence":80,"sourceQuote":"逐字摘录用户原话"}
+- belief_revision: {"beliefId":"已有id","beliefTopic":"主题","statement":"新信念","triggerEvent":"触发","sourceQuote":"逐字摘录用户原话"}
+- new_goal: {"title":"目标","horizon":"3年","category":"个人成长","vision":"愿景","reason":"原因","sourceQuote":"逐字摘录用户原话"}
+- goal_revision: {"goalId":"已有id","goalTitle":"目标","vision":"新愿景","changeType":"refined","reason":"原因","sourceQuote":"逐字摘录用户原话"}
 注意：凡是提炼 habit / principle / belief / goal，payload 中都必须包含 "sourceQuote" 字段，逐字节选用户原话里最关键的一句（不要改写）。`;
 
         const headers = { 'Content-Type': 'application/json' };

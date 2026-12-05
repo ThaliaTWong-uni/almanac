@@ -396,7 +396,7 @@ body {
 }
 
 .axis-dot.exp { background: var(--habit); }
-.axis-dot.thought { background: var(--thought); }
+.axis-dot.thought { background: var(--accent); }
 
 .dual-entry {
   display: inline-flex;

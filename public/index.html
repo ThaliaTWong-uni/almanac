@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Meridian" />
+  <title>Meridian · 个人认知建模</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Minimal Top Navigation (2 Tabs Only) -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" onclick="switchTab('chat')">
+        <svg class="brand-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="mirrorLogoGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#6366f1" />
+              <stop offset="100%" stop-color="#a855f7" />
+            </linearGradient>
+          </defs>
+          <rect width="32" height="32" rx="9" fill="url(#mirrorLogoGrad)" />
+          <path d="M16 7V25" stroke="#ffffff" stroke-opacity="0.4" stroke-width="1.4" stroke-linecap="round" />
+          <path d="M13 9.8C9.5 10.9 7.8 13.2 7.8 16C7.8 18.8 9.5 21.1 13 22.2" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+          <path d="M19 9.8C22.5 10.9 24.2 13.2 24.2 16C24.2 18.8 22.5 21.1 19 22.2" stroke="#ffffff" stroke-opacity="0.68" stroke-width="2" stroke-linecap="round" />
+          <circle cx="16" cy="16" r="2.2" fill="#ffffff" />
+        </svg>
+        <span class="brand-name">Meridian</span>
+      </div>
+
+      <nav class="top-nav">
+        <button class="nav-link active" data-tab="chat">
+          对话
+          <span id="nav-proposal-dot" class="nav-dot hidden"></span>
+        </button>
+        <button class="nav-link" data-tab="mirror">镜像</button>
+        <button class="nav-link" data-tab="explore">演化</button>
+      </nav>
+
+      <div class="top-actions">
+        <button id="theme-toggle" class="icon-btn" title="切换深浅色" aria-label="切换深浅色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+        <button class="icon-btn" onclick="openSettingsModal()" title="设置与数据导出" aria-label="设置与数据导出">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- TAB 1: 对话 (Centered Borderless Canvas) -->
+    <section id="tab-chat" class="tab-panel active">
+      <div class="chat-canvas">
+        <div class="chat-topbar">
+          <div class="session-dropdown" id="session-dropdown">
+            <button id="session-trigger" class="session-trigger" onclick="toggleSessionMenu(event)">
+              <span id="session-current-title">日常对话</span>
+              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <div id="session-menu" class="session-menu hidden"></div>
+          </div>
+        </div>
+
+        <div id="chat-messages" class="chat-messages"></div>
+
+        <!-- Only visible when AI extracted pending updates -->
+        <div id="proposals-tray" class="proposals-tray hidden">
+          <div class="tray-head">
+            <span class="muted text-xs">从对话中提炼 <strong id="proposal-count"></strong></span>
+          </div>
+          <div id="proposals-list" class="tray-list"></div>
+        </div>
+
+        <div class="chat-composer-pill">
+          <label class="icon-btn" title="导入 Markdown / TXT 日记" style="cursor:pointer;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+            <input id="file-import-input" type="file" multiple accept=".md,.txt,.markdown" hidden onchange="handleFileImport(event)" />
+          </label>
+          <input id="chat-input" type="text" placeholder="聊聊此刻的想法、日常或变化…" />
+          <button id="chat-send-btn" class="btn-accent" onclick="sendChatMessage()">发送</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 镜像 (Daily Life Mirror: Dual-Track Timeline + Daily Rhythm) -->
+    <section id="tab-mirror" class="tab-panel">
+      <!-- Top: Meridian Dual-Track Vertical Timeline (Left: 经历 | Right: 思绪) -->
+      <section class="dual-timeline-section">
+        <div class="dual-timeline-header">
+          <div class="dual-col-head left"><h2>经历</h2></div>
+          <div class="dual-axis-spacer"></div>
+          <div class="dual-col-head right"><h2>思绪</h2></div>
+        </div>
+        <div id="dual-timeline-body" class="dual-timeline-body"></div>
+      </section>
+
+      <!-- Bottom: Clean Daily Rhythm Portrait -->
+      <section class="mirror-rhythm-section">
+        <div class="block-head">
+          <h2>日常节律</h2>
+        </div>
+        <div id="dash-routine" class="routine-list"></div>
+      </section>
+    </section>
+
+    <!-- TAB 3: 演化 (Unified Inner Model with Inline Evolution History) -->
+    <section id="tab-explore" class="tab-panel">
+      <div class="chronicle-wrap">
+        <div class="mini-tabs">
+          <button id="model-tab-habits" class="mini-tab active" onclick="setModelTab('habits')">习惯</button>
+          <span class="tab-sep">›</span>
+          <button id="model-tab-principles" class="mini-tab" onclick="setModelTab('principles')">原则</button>
+          <span class="tab-sep">›</span>
+          <button id="model-tab-goals" class="mini-tab" onclick="setModelTab('goals')">目标</button>
+          <span class="tab-sep">›</span>
+          <button id="model-tab-beliefs" class="mini-tab" onclick="setModelTab('beliefs')">信念</button>
+        </div>
+        <div id="dash-model-list" class="evo-unified-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Generic Form Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" onclick="closeModal()">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="block-head" style="margin-bottom:16px;">
+        <h2 id="modal-title">新增</h2>
+        <button class="icon-btn" onclick="closeModal()">✕</button>
+      </div>
+      <form id="modal-form" class="form-stack"></form>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-backdrop" class="modal-backdrop hidden" onclick="closeSettingsModal()">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="block-head" style="margin-bottom:16px;">
+        <h2>设置与数据</h2>
+        <button class="icon-btn" onclick="closeSettingsModal()">✕</button>
+      </div>
+      <div class="form-stack">
+        <label class="field">
+          <span>AI 提炼引擎</span>
+          <select id="set-ai-mode" onchange="toggleLlmFields()">
+            <option value="local">本地离线规则（零配置、免费）</option>
+            <option value="llm">接入大模型（DeepSeek / OpenAI / Gemini / Ollama）</option>
+          </select>
+        </label>
+        <div id="llm-fields" class="form-stack hidden">
+          <label class="field">
+            <span>API 地址（DeepSeek 填 https://api.deepseek.com）</span>
+            <input id="set-api-url" type="text" placeholder="https://api.deepseek.com" />
+          </label>
+          <label class="field">
+            <span>模型名称</span>
+            <input id="set-api-model" type="text" placeholder="deepseek-flash" />
+          </label>
+          <label class="field">
+            <span>API Key（本地 Ollama 可留空）</span>
+            <input id="set-api-key" type="password" placeholder="留空则保持原设置不变" />
+          </label>
+        </div>
+        <button class="btn-accent" onclick="saveSettings()">保存设置</button>
+
+        <div class="hairline"></div>
+
+        <div class="row-between">
+          <span class="muted text-xs">导出个人模型</span>
+          <div class="row-gap">
+            <a class="link-btn" href="/api/export?format=markdown" download>Markdown</a>
+            <a class="link-btn" href="/api/export?format=json" download>JSON</a>
+          </div>
+        </div>
+        <div class="row-between">
+          <span class="muted text-xs">初始化数据</span>
+          <div class="row-gap">
+            <button class="link-btn danger-text" onclick="resetDatabase('empty')">清空数据开始真实记录</button>
+            <button class="link-btn" onclick="resetDatabase('demo')">恢复示例</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lock Screen Overlay (Only shown when ACCESS_PASSWORD is enabled) -->
+  <div id="lock-screen" class="lock-screen hidden">
+    <form class="lock-card" onsubmit="submitAccessPassword(event)">
+      <img src="/icon.svg" alt="Meridian" class="lock-logo" />
+      <div class="lock-title">Meridian</div>
+      <input id="lock-password-input" type="password" placeholder="输入个人访问密码" autocomplete="current-password" required />
+      <button class="btn-accent full-width" type="submit">进入</button>
+      <div id="lock-error" class="lock-error hidden"></div>
+    </form>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

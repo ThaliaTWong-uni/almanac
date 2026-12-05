@@ -1,0 +1,771 @@
+// Meridian Pure-Local Engine (Browser localStorage + Direct LLM SSE Streaming)
+const STORAGE_KEY = 'meridian_local_state_v1';
+const PROPOSALS_DELIM = '<<<PROPOSALS>>>';
+
+const VALID_KINDS = new Set([
+  'thought',
+  'experience',
+  'routine',
+  'belief_revision',
+  'new_belief',
+  'goal_revision',
+  'new_goal',
+  'principle',
+  'habit'
+]);
+
+function genId(prefix) {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function defaultSessionTitle() {
+  const now = new Date();
+  return `${now.getMonth() + 1}月${now.getDate()}日 · 日常对话`;
+}
+
+function nowOccurredStr() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function createEmptyState() {
+  const now = new Date().toISOString();
+  const sessId = genId('sess');
+  return {
+    sessions: [{ id: sessId, title: defaultSessionTitle(), created_at: now, updated_at: now }],
+    chatMessages: [],
+    experiences: [],
+    thoughts: [],
+    routine: [],
+    habits: [],
+    principles: [],
+    goals: [],
+    beliefs: [],
+    proposals: [],
+    meta: { lastAutoSynthCount: 0, lastDeepSynthCount: 0 },
+    settings: {
+      aiMode: 'llm',
+      apiBaseUrl: 'https://api.deepseek.com',
+      apiModel: 'deepseek-flash',
+      apiKey: ''
+    }
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const fresh = createEmptyState();
+      saveState(fresh);
+      return fresh;
+    }
+    const parsed = JSON.parse(raw);
+    const base = createEmptyState();
+    const merged = {
+      ...base,
+      ...parsed,
+      meta: { ...base.meta, ...(parsed.meta || {}) },
+      settings: { ...base.settings, ...(parsed.settings || {}) }
+    };
+    if (!Array.isArray(merged.sessions) || merged.sessions.length === 0) {
+      merged.sessions = base.sessions;
+    }
+    return merged;
+  } catch {
+    const fresh = createEmptyState();
+    saveState(fresh);
+    return fresh;
+  }
+}
+
+function saveState(state) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function cleanSnippet(text, maxLen = 90) {
+  const oneLine = String(text || '').replace(/\s+/g, ' ').trim();
+  return oneLine.length > maxLen ? oneLine.slice(0, maxLen) + '…' : oneLine;
+}
+
+function normalizeProposals(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    let kind = item.kind || item.type || item.category;
+    let payload = item.payload || item.data;
+
+    if (!kind) {
+      const matchedKey = Object.keys(item).find(k => VALID_KINDS.has(k));
+      if (matchedKey) {
+        kind = matchedKey;
+        payload = item[matchedKey];
+      }
+    }
+
+    if (kind && (!payload || typeof payload !== 'object')) {
+      const { kind: _k, type: _t, category: _c, payload: _p, data: _d, ...rest } = item;
+      payload = rest;
+    }
+
+    if (typeof kind === 'string' && VALID_KINDS.has(kind) && payload && typeof payload === 'object') {
+      out.push({ kind, payload });
+    }
+  }
+  return out;
+}
+
+function buildModelSnapshot(state) {
+  return {
+    beliefs: (state.beliefs || []).map(b => ({ id: b.id, topic: b.topic, current: b.current_statement })),
+    goals: (state.goals || []).map(g => ({ id: g.id, title: g.title, horizon: g.horizon, current: g.current_vision })),
+    principles: (state.principles || []).map(p => p.title),
+    habits: (state.habits || []).map(h => ({ name: h.name, cue: h.cue })),
+    routine: (state.routine || []).map(r => `${r.time_str} ${r.title}`),
+    recentExperiences: (state.experiences || []).slice(0, 15).map(e => `${e.occurred_at} [${e.category}] ${e.summary}`),
+    recentThoughts: (state.thoughts || []).slice(0, 10).map(t => `[${t.tag}] ${t.text}`)
+  };
+}
+
+function extractLocalFallback(text) {
+  const trimmed = text.trim();
+  if (!trimmed || /^(ok|好的|嗯|嗯嗯|你好|hi|hello|好饿|好困|好冷)$/i.test(trimmed)) return [];
+  const isThought = /喜欢|讨厌|觉得|意识到|发现|其实|感觉|思考|困惑/.test(trimmed);
+  if (isThought) {
+    return [{ kind: 'thought', payload: { text: cleanSnippet(trimmed, 120), tag: /喜欢|讨厌/.test(trimmed) ? '偏好' : '随想', mood: '觉察' } }];
+  }
+  return [{ kind: 'experience', payload: { summary: cleanSnippet(trimmed, 100), category: '日常', occurredAt: nowOccurredStr() } }];
+}
+
+let isAutoRoutineRunning = false;
+let isDeepSynthRunning = false;
+
+async function callLlmJson(settings, systemPrompt, userContent, temperature = 0.2) {
+  const baseUrl = (settings.apiBaseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
+  const headers = { 'Content-Type': 'application/json' };
+  if (settings.apiKey) headers['Authorization'] = `Bearer ${settings.apiKey}`;
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: settings.apiModel || 'deepseek-flash',
+      temperature,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userContent }
+      ]
+    })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const raw = data?.choices?.[0]?.message?.content || '';
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  return JSON.parse(match[0]);
+}
+
+async function autoSynthesizeRoutine(state, onUpdated, force = false) {
+  if (isAutoRoutineRunning || state.settings.aiMode !== 'llm' || !state.settings.apiKey) return;
+  const userMsgCount = state.chatMessages.filter(m => m.role === 'user').length;
+  const totalSignal = userMsgCount + state.experiences.length;
+  if (!force && totalSignal - (state.meta.lastAutoSynthCount || 0) < 4) return;
+  if (totalSignal === 0) return;
+
+  isAutoRoutineRunning = true;
+  state.meta.lastAutoSynthCount = totalSignal;
+  saveState(state);
+
+  try {
+    const prompt = `你是 Meridian 个人节律观察员。请仅基于以下用户真实记录的「经历」和「对话事实」，归纳出用户「典型一天」的日常节律画像（按时间先后排序，最多 8 条）。
+严格要求：
+1. 只归纳用户真实发生过或明确提及的作息/日常行为，绝不要编造，绝不要塞入 AI 建议！
+2. 用中性、简洁的白描（如“晚餐”“晚间护肤”“深夜仍未入睡”），不加主观评语。
+3. 有多少真实依据就归纳多少条。
+只返回合法 JSON：{ "items": [ { "timeStr": "HH:MM", "title": "简短客观描述", "energy": 65 } ] }`;
+
+    const recentMsgs = state.chatMessages
+      .filter(m => m.role === 'user')
+      .slice(-20)
+      .map(m => `${new Date(m.created_at).toLocaleString('zh-CN', { hour12: false })} ${m.content}`);
+
+    const parsed = await callLlmJson(
+      state.settings,
+      prompt,
+      `历史经历：\n${JSON.stringify(state.experiences.slice(0, 40).map(e => `${e.occurred_at} [${e.category}] ${e.summary}`))}\n\n近期发言：\n${JSON.stringify(recentMsgs)}`
+    );
+    const items = Array.isArray(parsed?.items) ? parsed.items.filter(it => it?.timeStr && it?.title) : [];
+    if (items.length > 0) {
+      const latest = loadState();
+      latest.routine = items.map((it, idx) => ({
+        id: genId('r'),
+        time_str: String(it.timeStr).slice(0, 5),
+        title: String(it.title).trim(),
+        energy: Math.max(10, Math.min(100, Number(it.energy || 65))),
+        sort_order: idx + 1
+      }));
+      saveState(latest);
+      if (onUpdated) onUpdated(latest);
+    }
+  } catch {
+    // Silent background synthesis
+  } finally {
+    isAutoRoutineRunning = false;
+  }
+}
+
+async function autoDeepSynthesis(state, onUpdated) {
+  if (isDeepSynthRunning || state.settings.aiMode !== 'llm' || !state.settings.apiKey) return;
+  const total = state.experiences.length + state.thoughts.length;
+  if (total < 6 || total - (state.meta.lastDeepSynthCount || 0) < 10) return;
+
+  isDeepSynthRunning = true;
+  state.meta.lastDeepSynthCount = total;
+  saveState(state);
+
+  try {
+    const prompt = `你是 Meridian 的跨时间深度观察引擎。请通读用户积累的「历史经历」与「历史思绪」，结合其「已有模型」，只在存在多条真实证据支撑的情况下，归纳出用户尚未入库的新规律或演化变迁。
+严格铁律：
+1. 只基于多条客观证据归纳，绝不从单次事件硬凑，绝不编造，绝不输出 AI 建议，不重复已有条目。
+2. 如果没有足够明确的新规律或观念变迁，直接返回 {"proposals":[]}。
+3. 最多返回 2 条最有价值的发现。
+支持 kind：habit / principle / belief_revision / new_belief / goal_revision / new_goal（每项 payload 必须附带 "sourceQuote" 字段，逐字节选支撑该结论的用户历史原话）。
+只返回合法 JSON：{"proposals":[...]}`;
+
+    const existing = {
+      beliefs: state.beliefs.map(b => ({ id: b.id, topic: b.topic, current: b.current_statement })),
+      goals: state.goals.map(g => ({ id: g.id, title: g.title, current: g.current_vision })),
+      principles: state.principles.map(p => p.title),
+      habits: state.habits.map(h => h.name)
+    };
+
+    const parsed = await callLlmJson(
+      state.settings,
+      prompt,
+      `已有模型：\n${JSON.stringify(existing)}\n\n历史经历：\n${JSON.stringify(state.experiences.slice(0, 40).map(e => `${e.occurred_at} ${e.summary}`))}\n\n历史思绪：\n${JSON.stringify(state.thoughts.slice(0, 40).map(t => `${t.created_at.slice(0, 10)} ${t.text}`))}`
+    );
+    const props = normalizeProposals(parsed?.proposals);
+    if (props.length > 0) {
+      const latest = loadState();
+      const now = new Date().toISOString();
+      props.forEach(pr => {
+        latest.proposals.unshift({
+          id: genId('prop'),
+          raw_entry_id: 'auto_deep',
+          kind: pr.kind,
+          payload: pr.payload,
+          status: 'pending',
+          created_at: now
+        });
+      });
+      saveState(latest);
+      if (onUpdated) onUpdated(latest);
+    }
+  } catch {
+    // Silent background synthesis
+  } finally {
+    isDeepSynthRunning = false;
+  }
+}
+
+export const LocalEngine = {
+  getState() {
+    return loadState();
+  },
+
+  createSession(title = '新对话') {
+    const state = loadState();
+    const now = new Date().toISOString();
+    const id = genId('sess');
+    state.sessions.unshift({ id, title, created_at: now, updated_at: now });
+    saveState(state);
+    return { id, state };
+  },
+
+  deleteSession(id) {
+    const state = loadState();
+    state.chatMessages = state.chatMessages.filter(m => m.session_id !== id);
+    state.sessions = state.sessions.filter(s => s.id !== id);
+    if (state.sessions.length === 0) {
+      const now = new Date().toISOString();
+      state.sessions.push({ id: genId('sess'), title: defaultSessionTitle(), created_at: now, updated_at: now });
+    }
+    saveState(state);
+    return { state };
+  },
+
+  async streamChat(content, sessionId, { onThinking = () => {}, onChunk = () => {}, onBackgroundUpdate = () => {} } = {}) {
+    const state = loadState();
+    const now = new Date().toISOString();
+    const activeSessId = sessionId || state.sessions[0].id;
+    const sess = state.sessions.find(s => s.id === activeSessId) || state.sessions[0];
+
+    if (sess.title === '新对话') {
+      sess.title = content.replace(/\s+/g, ' ').slice(0, 16) + (content.length > 16 ? '…' : '');
+    }
+    sess.updated_at = now;
+    // Move active session to top
+    state.sessions = [sess, ...state.sessions.filter(s => s.id !== sess.id)];
+
+    const history = state.chatMessages.filter(m => m.session_id === sess.id).slice(-8);
+    const userMsgId = genId('msg');
+    state.chatMessages.push({ id: userMsgId, session_id: sess.id, role: 'user', content, created_at: now });
+    saveState(state);
+
+    let reply = '';
+    let proposals = [];
+    let engine = 'local';
+    let warning = '';
+
+    const canCallLlm = state.settings.aiMode === 'llm' && Boolean(state.settings.apiKey || state.settings.apiBaseUrl?.includes('localhost'));
+
+    if (canCallLlm) {
+      try {
+        const baseUrl = (state.settings.apiBaseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
+        const nowStr = new Date().toLocaleString('zh-CN', {
+          hour12: false,
+          weekday: 'long',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+
+        const systemPrompt = `你是 Meridian 的个人认知镜像伙伴，了解用户的个人模型（经历、思绪、日常节律、习惯、原则、长期目标、信念）。
+请按以下严格格式输出（不要使用 Markdown 代码块包裹整个输出）：
+第一部分：直接用温和、真诚、简洁的中文自然回复用户（2-4 句话），可结合其已有模型和近期经历给出洞察或回应。
+第二部分：在回复结束后，另起一行输出分隔符 ${PROPOSALS_DELIM}，紧接着输出一个合法 JSON 数组，包含从用户这句话中确实值得沉淀到个人模型的更新项。
+
+【严守个人建模铁律——务必严格遵守】：
+1. **纯客观白描，严禁夹带任何 AI 评语、推断或建议**：
+   - 严禁把你在第一部分给用户的建议、方案、猜测提炼进 proposals！
+   - 严禁给用户的事实擅自加上主观评价或形容词（例如用户说“今天喝了将近两大缸水”，summary 只能写“今天喝了将近两大缸水”，绝不能擅自补充“饮水量明显偏多”这类评语！）。
+2. **精准克制（纯应答返回 []，有个人特征必须提炼）**：
+   - 仅当用户只是纯应答/寒暄/无信息感叹（如“ok”“好的”“嗯”“你好”、单纯一句“好饿”）时，返回 []。
+   - 只要用户透露了个人偏好/喜恶/审美（如“很喜欢橘绿之泉的味道”）、真实发生过的事件/行为、有内容的想法/感受/反思，就应该提炼出来！
+3. **严格区分类型**：
+   - experience（经历）：只用中性、白描的语言记录用户身上已经实际发生过的客观事件或已完成的行为。像“好饿啊”“想吃某样东西”这类未发生的主观愿望不属于经历。
+   - thought（思绪）：记录用户表达的个人偏好/审美喜恶（tag 可填"偏好"）、反思、观点、困惑或自我觉察（严格保持用户原意，不夹带 AI 评语）。
+   - habit（习惯）：绝不从单次行为里硬拔高；仅当结合 recentExperiences 观察到同类经历已经多次稳定重复出现，或用户明确描述自己长期重复的模式时才归纳。
+   - routine（日常节律）：仅当用户明确说明某件事是每天固定作息时间块时才提炼。
+   - belief_revision / new_belief / goal_revision / new_goal / principle：仅当从用户表达或近期变迁中能清晰归纳出个人观念、长期目标或决策原则时才提炼。
+
+数组元素必须包含 "kind" 和 "payload"，例如：
+[{"kind":"experience","payload":{"summary":"今天喝了将近两大缸水","category":"饮食","occurredAt":"12-05 00:29"}}]
+支持的 kind：experience / thought / routine / habit / principle / belief_revision / new_belief / goal_revision / new_goal。
+注意：凡是提炼 habit / principle / belief / goal，payload 中都必须包含 "sourceQuote" 字段，逐字节选用户原话里最关键的一句（不要改写）。`;
+
+        const headers = { 'Content-Type': 'application/json' };
+        if (state.settings.apiKey) headers['Authorization'] = `Bearer ${state.settings.apiKey}`;
+
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: state.settings.apiModel || 'deepseek-flash',
+            temperature: 0.5,
+            stream: true,
+            messages: [
+              {
+                role: 'system',
+                content: `${systemPrompt}\n\n当前本地时间：${nowStr}\n用户当前个人模型：\n${JSON.stringify(buildModelSnapshot(state))}`
+              },
+              ...history.map(m => ({ role: m.role, content: m.content })),
+              { role: 'user', content }
+            ]
+          })
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuf = '';
+        let fullText = '';
+        let emittedLen = 0;
+        let delimFound = false;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          sseBuf += decoder.decode(value, { stream: true });
+          const lines = sseBuf.split('\n');
+          sseBuf = lines.pop() || '';
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+              const chunk = JSON.parse(payload);
+              const delta = chunk?.choices?.[0]?.delta;
+              if (!delta) continue;
+              if (delta.reasoning_content) onThinking();
+              if (delta.content) {
+                fullText += delta.content;
+                if (!delimFound) {
+                  const idx = fullText.indexOf(PROPOSALS_DELIM);
+                  if (idx !== -1) {
+                    delimFound = true;
+                    if (idx > emittedLen) {
+                      onChunk(fullText.slice(emittedLen, idx));
+                      emittedLen = idx;
+                    }
+                  } else {
+                    const safeEnd = Math.max(emittedLen, fullText.length - PROPOSALS_DELIM.length);
+                    if (safeEnd > emittedLen) {
+                      onChunk(fullText.slice(emittedLen, safeEnd));
+                      emittedLen = safeEnd;
+                    }
+                  }
+                }
+              }
+            } catch {
+              // ignore partial line
+            }
+          }
+        }
+
+        const idx = fullText.indexOf(PROPOSALS_DELIM);
+        if (idx !== -1) {
+          reply = fullText.slice(0, idx).trim();
+          const after = fullText.slice(idx + PROPOSALS_DELIM.length).trim();
+          const arrMatch = after.match(/\[[\s\S]*\]/);
+          if (arrMatch) {
+            try {
+              proposals = normalizeProposals(JSON.parse(arrMatch[0]));
+            } catch {
+              proposals = [];
+            }
+          }
+        } else {
+          if (fullText.length > emittedLen) onChunk(fullText.slice(emittedLen));
+          reply = fullText.trim();
+        }
+        engine = 'llm';
+      } catch (err) {
+        engine = 'local_fallback';
+        warning = err.message;
+      }
+    } else {
+      warning = '尚未配置 API Key（点右上角 ⚙ 填入 DeepSeek Key 即可开启大模型对话）';
+    }
+
+    if (engine !== 'llm') {
+      proposals = extractLocalFallback(content);
+      reply = state.settings.apiKey
+        ? `暂时无法连接模型（${warning}），已先为你本地记下这句话。`
+        : '已收到。点右上角 ⚙ 填上你的 DeepSeek API Key，就能开启完整流式对话与智能提炼。';
+      for (let i = 0; i < reply.length; i += 2) {
+        onChunk(reply.slice(i, i + 2));
+        await new Promise(r => setTimeout(r, 16));
+      }
+    }
+
+    const replyTime = new Date(Date.now() + 10).toISOString();
+    const updated = loadState();
+    updated.chatMessages.push({
+      id: genId('msg'),
+      session_id: sess.id,
+      role: 'assistant',
+      content: reply || '收到。',
+      created_at: replyTime
+    });
+    const curSess = updated.sessions.find(s => s.id === sess.id);
+    if (curSess) curSess.updated_at = replyTime;
+
+    const quoteFallback = cleanSnippet(content, 90);
+    for (const pr of proposals) {
+      if (['habit', 'principle', 'belief_revision', 'new_belief', 'goal_revision', 'new_goal'].includes(pr.kind) && !pr.payload.sourceQuote) {
+        pr.payload.sourceQuote = quoteFallback;
+      }
+      updated.proposals.unshift({
+        id: genId('prop'),
+        raw_entry_id: userMsgId,
+        kind: pr.kind,
+        payload: pr.payload,
+        status: 'pending',
+        created_at: replyTime
+      });
+    }
+    saveState(updated);
+
+    autoSynthesizeRoutine(updated, onBackgroundUpdate, false);
+
+    return { engine, warning, count: proposals.length, sessionId: sess.id, state: updated };
+  },
+
+  async importFiles(files) {
+    const state = loadState();
+    const now = new Date().toISOString();
+    let total = 0;
+    for (const f of files) {
+      const text = (f.content || '').trim();
+      if (!text) continue;
+      let props = [];
+      if (state.settings.aiMode === 'llm' && state.settings.apiKey) {
+        try {
+          const parsed = await callLlmJson(
+            state.settings,
+            '请从用户的历史笔记中提炼客观经历(experience)、思绪(thought)、信念(new_belief)、目标(new_goal)、原则(principle)或习惯(habit)。严禁夹带AI评价。只返回 JSON：{"proposals":[{"kind":"...","payload":{...}}]}',
+            text.slice(0, 4000)
+          );
+          props = normalizeProposals(parsed?.proposals);
+        } catch {
+          props = extractLocalFallback(text);
+        }
+      } else {
+        props = extractLocalFallback(text);
+      }
+      for (const pr of props) {
+        state.proposals.unshift({
+          id: genId('prop'),
+          raw_entry_id: `import_${f.name}`,
+          kind: pr.kind,
+          payload: pr.payload,
+          status: 'pending',
+          created_at: now
+        });
+        total++;
+      }
+    }
+    saveState(state);
+    return { importedFiles: files.length, totalProposals: total, state };
+  },
+
+  resolveProposal(id, action, editedText, onBackgroundUpdate) {
+    const state = loadState();
+    const idx = state.proposals.findIndex(p => p.id === id);
+    if (idx === -1) return { state };
+    const [prop] = state.proposals.splice(idx, 1);
+
+    if (action === 'accept') {
+      const now = new Date().toISOString();
+      const year = new Date().getFullYear();
+      const p = { ...(prop.payload || {}) };
+      const override = typeof editedText === 'string' && editedText.trim() ? editedText.trim() : null;
+      if (override) {
+        if (prop.kind === 'experience') p.summary = override;
+        else if (prop.kind === 'thought') p.text = override;
+        else if (prop.kind === 'routine') p.title = override;
+        else if (prop.kind === 'principle') p.title = override;
+        else if (prop.kind === 'habit') p.name = override;
+        else if (prop.kind === 'belief_revision' || prop.kind === 'new_belief') p.statement = override;
+        else if (prop.kind === 'goal_revision' || prop.kind === 'new_goal') p.vision = override;
+      }
+
+      if (prop.kind === 'experience') {
+        state.experiences.unshift({
+          id: genId('exp'),
+          summary: p.summary || p.text || '',
+          category: p.category || '日常',
+          occurred_at: p.occurredAt || nowOccurredStr(),
+          created_at: now
+        });
+      } else if (prop.kind === 'thought') {
+        state.thoughts.unshift({
+          id: genId('t'),
+          text: p.text || '',
+          tag: p.tag || '随想',
+          mood: p.mood || '觉察',
+          created_at: now
+        });
+      } else if (prop.kind === 'routine') {
+        state.routine.push({
+          id: genId('r'),
+          time_str: p.timeStr || '21:00',
+          title: p.title || '日常节律',
+          energy: Number(p.energy || 65),
+          sort_order: state.routine.length + 1
+        });
+        state.routine.sort((a, b) => a.time_str.localeCompare(b.time_str));
+      } else if (prop.kind === 'habit') {
+        state.habits.unshift({
+          id: genId('h'),
+          name: p.name || '',
+          cue: p.cue || '',
+          action: p.action || '',
+          positive: p.positive === false ? 0 : 1,
+          source_quote: p.sourceQuote || '',
+          created_at: now
+        });
+      } else if (prop.kind === 'principle') {
+        state.principles.unshift({
+          id: genId('p'),
+          title: p.title || '',
+          description: p.description || '',
+          context: p.context || '通用',
+          source_quote: p.sourceQuote || '',
+          created_at: now
+        });
+      } else if (prop.kind === 'new_belief') {
+        const bId = genId('b');
+        state.beliefs.unshift({
+          id: bId,
+          topic: p.topic || '新信念',
+          current_statement: p.statement || '',
+          confidence: Number(p.confidence || 80),
+          created_at: now,
+          updated_at: now,
+          revisions: [{ id: genId('br'), belief_id: bId, version_label: `v1 · ${year}`, statement: p.statement || '', trigger_event: p.triggerEvent || '', source_quote: p.sourceQuote || '', created_at: now }]
+        });
+      } else if (prop.kind === 'belief_revision') {
+        const b = state.beliefs.find(x => x.id === p.beliefId) || state.beliefs.find(x => x.topic === p.beliefTopic);
+        if (b) {
+          b.current_statement = p.statement || b.current_statement;
+          b.updated_at = now;
+          b.revisions.push({
+            id: genId('br'),
+            belief_id: b.id,
+            version_label: `v${b.revisions.length + 1} · ${year}`,
+            statement: p.statement || '',
+            trigger_event: p.triggerEvent || '',
+            source_quote: p.sourceQuote || '',
+            created_at: now
+          });
+        }
+      } else if (prop.kind === 'new_goal') {
+        const gId = genId('g');
+        state.goals.unshift({
+          id: gId,
+          title: p.title || '新长期目标',
+          horizon: p.horizon || '3年',
+          category: p.category || '个人成长',
+          current_vision: p.vision || p.title || '',
+          progress: 10,
+          created_at: now,
+          updated_at: now,
+          revisions: [{ id: genId('gr'), goal_id: gId, version_label: `v1 · ${year}`, vision: p.vision || p.title || '', change_type: 'created', reason: p.reason || '', source_quote: p.sourceQuote || '', created_at: now }]
+        });
+      } else if (prop.kind === 'goal_revision') {
+        const g = state.goals.find(x => x.id === p.goalId) || state.goals.find(x => x.title === p.goalTitle);
+        if (g) {
+          g.current_vision = p.vision || g.current_vision;
+          g.updated_at = now;
+          g.revisions.push({
+            id: genId('gr'),
+            goal_id: g.id,
+            version_label: `v${g.revisions.length + 1} · ${year}`,
+            vision: p.vision || '',
+            change_type: p.changeType || 'refined',
+            reason: p.reason || '',
+            source_quote: p.sourceQuote || '',
+            created_at: now
+          });
+        }
+      }
+
+      saveState(state);
+      if (prop.kind === 'experience') autoSynthesizeRoutine(state, onBackgroundUpdate, true);
+      if (prop.kind === 'experience' || prop.kind === 'thought') autoDeepSynthesis(state, onBackgroundUpdate);
+      return { state };
+    }
+
+    saveState(state);
+    return { state };
+  },
+
+  deleteItem(collection, id) {
+    const state = loadState();
+    if (Array.isArray(state[collection])) {
+      state[collection] = state[collection].filter(x => x.id !== id);
+      saveState(state);
+    }
+    return { state };
+  },
+
+  updateRoutine(id, { timeStr, title, energy }) {
+    const state = loadState();
+    const r = state.routine.find(x => x.id === id);
+    if (r) {
+      if (timeStr !== undefined) r.time_str = String(timeStr).trim();
+      if (title !== undefined) r.title = String(title).trim();
+      if (energy !== undefined) r.energy = Number(energy);
+      state.routine.sort((a, b) => a.time_str.localeCompare(b.time_str));
+      saveState(state);
+    }
+    return { state };
+  },
+
+  saveSettings({ aiMode, apiBaseUrl, apiModel, apiKey }) {
+    const state = loadState();
+    if (aiMode) state.settings.aiMode = aiMode;
+    if (apiBaseUrl !== undefined) state.settings.apiBaseUrl = apiBaseUrl;
+    if (apiModel !== undefined) state.settings.apiModel = apiModel;
+    if (apiKey !== undefined && apiKey !== '__KEEP__') state.settings.apiKey = apiKey;
+    saveState(state);
+    return { state };
+  },
+
+  resetEmpty() {
+    const prevSettings = loadState().settings;
+    const fresh = createEmptyState();
+    fresh.settings = prevSettings;
+    saveState(fresh);
+    return { state: fresh };
+  },
+
+  importBackupJson(jsonText) {
+    const parsed = JSON.parse(jsonText);
+    const current = loadState();
+    const merged = {
+      ...createEmptyState(),
+      ...parsed,
+      settings: {
+        ...current.settings,
+        ...(parsed.settings || {}),
+        apiKey: current.settings.apiKey || parsed.settings?.apiKey || ''
+      }
+    };
+    if (!Array.isArray(merged.sessions) || merged.sessions.length === 0) {
+      merged.sessions = createEmptyState().sessions;
+    }
+    saveState(merged);
+    return { state: merged };
+  },
+
+  exportMarkdown() {
+    const s = loadState();
+    return [
+      `# Meridian · 个人认知与生活模型`,
+      `导出时间：${new Date().toLocaleString('zh-CN')}`,
+      '',
+      `## 经历`,
+      ...(s.experiences || []).map(e => `- \`${e.occurred_at}\` ${e.summary}`),
+      '',
+      `## 思绪`,
+      ...(s.thoughts || []).map(t => `- ${t.text}`),
+      '',
+      `## 日常节律`,
+      ...(s.routine || []).map(r => `- \`${r.time_str}\` ${r.title}`),
+      '',
+      `## 习惯`,
+      ...(s.habits || []).map(h => `- **${h.name}**${h.cue ? `（${h.cue}）` : ''}`),
+      '',
+      `## 原则`,
+      ...(s.principles || []).map(p => `- **${p.title}**${p.description ? `：${p.description}` : ''}`),
+      '',
+      `## 目标`,
+      ...(s.goals || []).flatMap(g => [
+        `### ${g.title}（${g.horizon}）`,
+        ...(g.revisions || []).map(r => `- \`${r.version_label}\` ${r.vision}${r.reason ? ` *(${r.reason})*` : ''}`)
+      ]),
+      '',
+      `## 信念`,
+      ...(s.beliefs || []).flatMap(b => [
+        `### ${b.topic}`,
+        ...(b.revisions || []).map(r => `- \`${r.version_label}\` ${r.statement}${r.trigger_event ? ` *(${r.trigger_event})*` : ''}`)
+      ])
+    ].join('\n');
+  },
+
+  exportJson() {
+    const s = loadState();
+    // Strip apiKey from exported backup for safety
+    const safe = { ...s, settings: { ...s.settings, apiKey: '' } };
+    return JSON.stringify(safe, null, 2);
+  }
+};

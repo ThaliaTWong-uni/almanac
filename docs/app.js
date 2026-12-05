@@ -1,0 +1,650 @@
+import { LocalEngine } from './local-engine.js';
+
+let appState = LocalEngine.getState();
+let currentTab = 'chat';
+let activeSessionId = appState.sessions?.[0]?.id || null;
+let modelTab = 'habits';
+
+const changeTypeMap = {
+  created: '初次确立',
+  refined: '方向深化',
+  pivoted: '战略转向',
+  achieved: '阶段达成',
+  abandoned: '主动放下'
+};
+
+const propLabel = {
+  experience: '经历',
+  thought: '思绪',
+  routine: '日常节律',
+  belief_revision: '信念更新',
+  new_belief: '新信念',
+  goal_revision: '目标演变',
+  new_goal: '新目标',
+  principle: '原则',
+  habit: '习惯'
+};
+
+const THINKING_HTML = `
+  <span class="thinking-logo" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="9" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="14 8" stroke-linecap="round" />
+      <circle class="core" cx="12" cy="12" r="3.2" fill="var(--accent)" />
+    </svg>
+  </span>
+  <span>思考中…</span>
+`;
+
+function getGreetingText() {
+  const h = new Date().getHours();
+  return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
+}
+
+function formatLocalTime(isoStr) {
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return String(isoStr || '').slice(5, 16).replace('T', ' ');
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function toast(msg) {
+  const c = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  c.appendChild(el);
+  setTimeout(() => el.remove(), 2800);
+}
+
+// Theme
+const savedTheme = localStorage.getItem('meridian_theme') || 'light';
+document.documentElement.setAttribute('data-theme', savedTheme);
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('meridian_theme', next);
+});
+
+// Top Navigation
+document.querySelectorAll('.nav-link').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.nav-link').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
+  if (tab === 'explore') renderModelList();
+}
+
+function setModelTab(tab) {
+  modelTab = tab;
+  ['habits', 'principles', 'goals', 'beliefs'].forEach(t => {
+    document.getElementById(`model-tab-${t}`)?.classList.toggle('active', t === tab);
+  });
+  renderModelList();
+}
+
+// Custom Session Dropdown
+function toggleSessionMenu(e) {
+  e.stopPropagation();
+  const menu = document.getElementById('session-menu');
+  const trigger = document.getElementById('session-trigger');
+  const isHidden = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !isHidden);
+  trigger.classList.toggle('open', isHidden);
+}
+
+function closeSessionMenu() {
+  document.getElementById('session-menu')?.classList.add('hidden');
+  document.getElementById('session-trigger')?.classList.remove('open');
+}
+
+document.addEventListener('click', closeSessionMenu);
+
+function selectSession(id) {
+  activeSessionId = id;
+  closeSessionMenu();
+  renderChat();
+}
+
+function createNewSession() {
+  const data = LocalEngine.createSession('新对话');
+  appState = data.state;
+  activeSessionId = data.id;
+  closeSessionMenu();
+  renderAll();
+  document.getElementById('chat-input')?.focus();
+}
+
+function deleteCurrentSession() {
+  if (!activeSessionId) return;
+  if (!confirm('删除当前对话？（已采纳的个人模型数据不会丢失）')) return;
+  const data = LocalEngine.deleteSession(activeSessionId);
+  appState = data.state;
+  activeSessionId = appState.sessions?.[0]?.id || null;
+  closeSessionMenu();
+  renderAll();
+  toast('已删除对话');
+}
+
+// Chat Input (ignore IME composition Enter)
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChatMessage();
+  }
+});
+
+async function sendChatMessage() {
+  const input = document.getElementById('chat-input');
+  const btn = document.getElementById('chat-send-btn');
+  const chatBox = document.getElementById('chat-messages');
+  const content = input.value.trim();
+  if (!content) return;
+  input.value = '';
+
+  const curSessionId = activeSessionId || appState.sessions[0]?.id;
+  const existingMsgs = appState.chatMessages.filter(m => m.session_id === curSessionId);
+  if (existingMsgs.length === 0) chatBox.innerHTML = '';
+
+  const userRow = document.createElement('div');
+  userRow.className = 'msg-row user';
+  userRow.innerHTML = `<div class="msg-bubble">${esc(content)}</div>`;
+  chatBox.appendChild(userRow);
+
+  const aiRow = document.createElement('div');
+  aiRow.className = 'msg-row assistant';
+  const aiBubble = document.createElement('div');
+  aiBubble.className = 'msg-bubble thinking';
+  aiBubble.innerHTML = THINKING_HTML;
+  aiRow.appendChild(aiBubble);
+  chatBox.appendChild(aiRow);
+  chatBox.scrollTop = chatBox.scrollHeight;
+
+  btn.disabled = true;
+  btn.textContent = '…';
+  let startedStreaming = false;
+
+  try {
+    const result = await LocalEngine.streamChat(content, curSessionId, {
+      onThinking: () => {},
+      onChunk: text => {
+        if (!startedStreaming) {
+          startedStreaming = true;
+          aiBubble.classList.remove('thinking');
+          aiBubble.textContent = '';
+        }
+        aiBubble.textContent += text;
+        chatBox.scrollTop = chatBox.scrollHeight;
+      },
+      onBackgroundUpdate: latestState => {
+        appState = latestState;
+        renderAll();
+      }
+    });
+    activeSessionId = result.sessionId;
+    appState = result.state;
+    renderAll();
+    if (result.engine === 'local_fallback' && result.warning) {
+      toast(`调用失败：${result.warning}`);
+    } else if (result.count > 0) {
+      toast(`从对话中提炼了 ${result.count} 条待确认更新`);
+    }
+  } catch (err) {
+    aiBubble.classList.remove('thinking');
+    aiBubble.textContent = '发送失败：' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '发送';
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+}
+
+async function handleFileImport(event) {
+  const fileList = Array.from(event.target.files || []);
+  if (!fileList.length) return;
+  const files = await Promise.all(
+    fileList.map(
+      f =>
+        new Promise(resolve => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({ name: f.name, content: String(reader.result || '') });
+          reader.readAsText(f);
+        })
+    )
+  );
+  toast('正在解析笔记…');
+  const res = await LocalEngine.importFiles(files);
+  appState = res.state;
+  event.target.value = '';
+  renderAll();
+  toast(`已导入 ${res.importedFiles} 篇笔记，提炼 ${res.totalProposals} 条更新`);
+}
+
+// Renderers
+function renderAll() {
+  if (!activeSessionId || !appState.sessions.some(s => s.id === activeSessionId)) {
+    activeSessionId = appState.sessions[0]?.id || null;
+  }
+  document.getElementById('nav-proposal-dot').classList.toggle('hidden', appState.proposals.length === 0);
+  renderChat();
+  renderMirror();
+  renderModelList();
+  renderSettingsFields();
+}
+
+function renderChat() {
+  const s = appState;
+  const sessions = s.sessions || [];
+  const currentSess = sessions.find(sess => sess.id === activeSessionId) || sessions[0];
+  document.getElementById('session-current-title').textContent = currentSess ? currentSess.title : '日常对话';
+
+  const chatBox = document.getElementById('chat-messages');
+  const msgs = (s.chatMessages || []).filter(m => m.session_id === activeSessionId);
+
+  const optionsHtml = sessions
+    .map(
+      sess => `
+      <button class="session-option ${sess.id === activeSessionId ? 'active' : ''}" onclick="selectSession('${sess.id}')">
+        <span class="session-option-title">${esc(sess.title)}</span>
+        ${sess.id === activeSessionId ? '<span class="session-check">✓</span>' : ''}
+      </button>`
+    )
+    .join('');
+
+  const actions = [];
+  if (msgs.length > 0) actions.push(`<button class="session-action-btn" onclick="createNewSession()">+ 新对话</button>`);
+  if (msgs.length > 0 || sessions.length > 1) actions.push(`<button class="session-action-btn danger" onclick="deleteCurrentSession()">删除当前对话</button>`);
+
+  document.getElementById('session-menu').innerHTML =
+    optionsHtml + (actions.length ? `<div class="session-menu-divider"></div>${actions.join('')}` : '');
+
+  chatBox.innerHTML = msgs.length
+    ? msgs
+        .map(
+          m => `
+      <div class="msg-row ${m.role === 'user' ? 'user' : 'assistant'}">
+        <div class="msg-bubble">${esc(m.content)}</div>
+      </div>`
+        )
+        .join('')
+    : `<div class="empty-greeting">${esc(getGreetingText())}</div>`;
+  chatBox.scrollTop = chatBox.scrollHeight;
+
+  const tray = document.getElementById('proposals-tray');
+  const list = document.getElementById('proposals-list');
+  document.getElementById('proposal-count').textContent = s.proposals.length ? `${s.proposals.length} 条` : '';
+
+  if (s.proposals.length === 0) {
+    tray.classList.add('hidden');
+    list.innerHTML = '';
+    return;
+  }
+
+  tray.classList.remove('hidden');
+  list.innerHTML = s.proposals
+    .map(pr => {
+      const p = pr.payload || {};
+      let prefix = '';
+      let editableText = '';
+      if (pr.kind === 'experience') {
+        prefix = p.occurredAt ? `${p.occurredAt} · ` : '';
+        editableText = p.summary || '';
+      } else if (pr.kind === 'thought') {
+        editableText = p.text || '';
+      } else if (pr.kind === 'routine') {
+        prefix = p.timeStr ? `${p.timeStr} · ` : '';
+        editableText = p.title || '';
+      } else if (pr.kind === 'belief_revision') {
+        prefix = `「${p.beliefTopic}」→ `;
+        editableText = p.statement || '';
+      } else if (pr.kind === 'new_belief') {
+        prefix = `「${p.topic}」`;
+        editableText = p.statement || '';
+      } else if (pr.kind === 'goal_revision') {
+        prefix = `「${p.goalTitle}」→ `;
+        editableText = p.vision || '';
+      } else if (pr.kind === 'new_goal') {
+        prefix = `[${p.horizon || '长期'}] ${p.title}：`;
+        editableText = p.vision || p.title || '';
+      } else if (pr.kind === 'principle') {
+        editableText = p.title || '';
+      } else if (pr.kind === 'habit') {
+        editableText = p.name || '';
+      }
+
+      return `
+      <div class="tray-item">
+        <div class="tray-item-text">
+          <span class="muted text-xs" style="margin-right:8px;">${propLabel[pr.kind] || pr.kind}</span>${prefix ? `<span class="muted text-xs">${esc(prefix)}</span>` : ''}<span id="prop-text-${pr.id}" class="tray-editable" contenteditable="true" spellcheck="false">${esc(editableText)}</span>
+          ${p.sourceQuote ? `<div class="tray-quote">原文：“${esc(p.sourceQuote)}”</div>` : ''}
+        </div>
+        <div class="row-gap" style="flex-shrink:0;">
+          <button class="link-btn" style="color:var(--accent);" onclick="resolveProposal('${pr.id}','accept')">采纳</button>
+          <button class="link-btn" onclick="resolveProposal('${pr.id}','dismiss')">忽略</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderMirror() {
+  const body = document.getElementById('dual-timeline-body');
+  const items = [
+    ...(appState.experiences || []).map(e => ({
+      kind: 'experience',
+      id: e.id,
+      text: e.summary,
+      meta: e.occurred_at,
+      sortKey: e.created_at || ''
+    })),
+    ...(appState.thoughts || []).map(t => ({
+      kind: 'thought',
+      id: t.id,
+      text: t.text,
+      meta: formatLocalTime(t.created_at),
+      sortKey: t.created_at || ''
+    }))
+  ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+
+  body.innerHTML = items.length
+    ? items
+        .map(it => {
+          const delBtn = `<button class="link-btn dual-entry-del" onclick="deleteItem('${it.kind === 'experience' ? 'experiences' : 'thoughts'}','${it.id}')">删除</button>`;
+          const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(it.meta)}</span>` : `<span>${esc(it.meta)}</span>${delBtn}`;
+          const card = `<div class="dual-entry"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
+          if (it.kind === 'experience') {
+            return `<div class="dual-row"><div class="dual-cell left">${card}</div><div class="dual-axis-node"><span class="axis-dot exp"></span></div><div class="dual-cell right empty"></div></div>`;
+          }
+          return `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot thought"></span></div><div class="dual-cell right">${card}</div></div>`;
+        })
+        .join('')
+    : '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';
+
+  document.getElementById('dash-routine').innerHTML = appState.routine.length
+    ? appState.routine
+        .map(
+          r => `
+      <div class="routine-item">
+        <div class="routine-left">
+          <span class="routine-time">${esc(r.time_str)}</span>
+          <span class="routine-title">${esc(r.title)}</span>
+        </div>
+        <div class="routine-actions">
+          <button class="link-btn" onclick="openRoutineEdit('${r.id}')">编辑</button>
+          <button class="link-btn danger-text" onclick="deleteItem('routine','${r.id}')">删除</button>
+        </div>
+      </div>`
+        )
+        .join('')
+    : '<div class="muted text-xs">随日常对话和经历积累，AI 会自动归纳出你的日常节律。</div>';
+}
+
+function renderModelList() {
+  const el = document.getElementById('dash-model-list');
+  if (!el) return;
+
+  if (modelTab === 'beliefs') {
+    el.innerHTML = appState.beliefs.length
+      ? appState.beliefs
+          .map(b => {
+            const revs = [...(b.revisions || [])].reverse();
+            return `
+          <div class="evo-group">
+            <div class="evo-group-head">
+              <span class="evo-group-title">${esc(b.topic)}</span>
+              <button class="link-btn evo-del" onclick="deleteItem('beliefs','${b.id}')">删除</button>
+            </div>
+            <div class="evo-trail">
+              ${revs
+                .map(
+                  (r, idx) => `
+                <div class="evo-step ${idx === 0 ? 'current' : 'past'}">
+                  <span class="evo-step-dot belief"></span>
+                  <div class="evo-step-text">${esc(r.statement)}</div>
+                  <div class="evo-step-meta">${esc(r.version_label)} · ${esc(formatLocalTime(r.created_at))}${r.trigger_event ? ` · ${esc(r.trigger_event)}` : ''}</div>
+                  ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
+                </div>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+          })
+          .join('')
+      : '<div class="muted text-xs">暂无信念</div>';
+  } else if (modelTab === 'goals') {
+    el.innerHTML = appState.goals.length
+      ? appState.goals
+          .map(g => {
+            const revs = [...(g.revisions || [])].reverse();
+            return `
+          <div class="evo-group">
+            <div class="evo-group-head">
+              <span class="evo-group-title">${esc(g.title)}</span>
+              <div class="row-gap">
+                <span class="muted text-xs">${esc(g.horizon)}</span>
+                <button class="link-btn evo-del" onclick="deleteItem('goals','${g.id}')">删除</button>
+              </div>
+            </div>
+            <div class="progress-line"><div class="progress-fill" style="width:${g.progress || 0}%"></div></div>
+            <div class="evo-trail">
+              ${revs
+                .map(
+                  (r, idx) => `
+                <div class="evo-step ${idx === 0 ? 'current' : 'past'}">
+                  <span class="evo-step-dot goal"></span>
+                  <div class="evo-step-text">${esc(r.vision)}</div>
+                  <div class="evo-step-meta">${esc(changeTypeMap[r.change_type] || r.version_label)} · ${esc(formatLocalTime(r.created_at))}${r.reason ? ` · ${esc(r.reason)}` : ''}</div>
+                  ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
+                </div>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+          })
+          .join('')
+      : '<div class="muted text-xs">暂无目标</div>';
+  } else if (modelTab === 'principles') {
+    el.innerHTML = appState.principles.length
+      ? `<div class="evo-trail">
+          ${appState.principles
+            .map(
+              p => `
+            <div class="evo-step current">
+              <span class="evo-step-dot principle"></span>
+              <div class="row-between">
+                <div class="evo-step-text"><strong>${esc(p.title)}</strong>${p.description && p.description !== p.title ? ` — ${esc(p.description)}` : ''}</div>
+                <button class="link-btn evo-del" onclick="deleteItem('principles','${p.id}')">删除</button>
+              </div>
+              <div class="evo-step-meta">${esc(formatLocalTime(p.created_at))}</div>
+              ${p.source_quote ? `<div class="evo-quote">“${esc(p.source_quote)}”</div>` : ''}
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '<div class="muted text-xs">暂无原则</div>';
+  } else {
+    el.innerHTML = appState.habits.length
+      ? `<div class="evo-trail">
+          ${appState.habits
+            .map(
+              h => `
+            <div class="evo-step current">
+              <span class="evo-step-dot habit"></span>
+              <div class="row-between">
+                <div class="evo-step-text"><strong>${esc(h.name)}</strong></div>
+                <button class="link-btn evo-del" onclick="deleteItem('habits','${h.id}')">删除</button>
+              </div>
+              <div class="evo-step-meta">${h.cue ? `${esc(h.cue)} · ` : ''}${esc(formatLocalTime(h.created_at))}</div>
+              ${h.source_quote ? `<div class="evo-quote">“${esc(h.source_quote)}”</div>` : ''}
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '<div class="muted text-xs">暂无习惯</div>';
+  }
+}
+
+// Mutations
+function resolveProposal(id, action) {
+  const edited = action === 'accept' ? document.getElementById(`prop-text-${id}`)?.innerText?.trim() : null;
+  const res = LocalEngine.resolveProposal(id, action, edited, latest => {
+    appState = latest;
+    renderAll();
+  });
+  appState = res.state;
+  renderAll();
+  toast(action === 'accept' ? '已写入个人模型' : '已忽略');
+}
+
+function deleteItem(collection, id) {
+  const res = LocalEngine.deleteItem(collection, id);
+  appState = res.state;
+  renderAll();
+  toast('已删除');
+}
+
+function openRoutineEdit(id) {
+  const item = appState.routine.find(r => r.id === id);
+  if (!item) return;
+  document.getElementById('modal-title').textContent = '编辑日常节律';
+  const form = document.getElementById('modal-form');
+  form.innerHTML = `
+    <label class="field"><span>时间点</span><input name="timeStr" type="text" value="${esc(item.time_str)}" required /></label>
+    <label class="field"><span>内容</span><input name="title" type="text" value="${esc(item.title)}" required /></label>
+    <label class="field"><span>精力（10-100）</span><input name="energy" type="number" min="10" max="100" value="${item.energy}" /></label>
+    <button class="btn-accent" type="submit">保存</button>
+  `;
+  form.onsubmit = e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form).entries());
+    const res = LocalEngine.updateRoutine(id, data);
+    appState = res.state;
+    closeModal();
+    renderAll();
+    toast('已更新');
+  };
+  document.getElementById('modal-backdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('modal-backdrop').classList.add('hidden');
+}
+
+// Settings & Backup
+function renderSettingsFields() {
+  const st = appState.settings;
+  document.getElementById('set-api-url').value = st.apiBaseUrl || 'https://api.deepseek.com';
+  document.getElementById('set-api-model').value = st.apiModel || 'deepseek-flash';
+  document.getElementById('set-api-key').placeholder = st.apiKey ? '已保存（留空则保持不变）' : '输入你的 DeepSeek / OpenAI API Key';
+}
+
+function openSettingsModal() {
+  renderSettingsFields();
+  document.getElementById('settings-backdrop').classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+  document.getElementById('settings-backdrop').classList.add('hidden');
+}
+
+function saveSettings() {
+  const key = document.getElementById('set-api-key').value.trim();
+  const res = LocalEngine.saveSettings({
+    aiMode: 'llm',
+    apiBaseUrl: document.getElementById('set-api-url').value.trim() || 'https://api.deepseek.com',
+    apiModel: document.getElementById('set-api-model').value.trim() || 'deepseek-flash',
+    apiKey: key || '__KEEP__'
+  });
+  appState = res.state;
+  document.getElementById('set-api-key').value = '';
+  closeSettingsModal();
+  renderAll();
+  toast('设置已保存到本机');
+}
+
+function triggerDownload(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function downloadMarkdown() {
+  triggerDownload('meridian-self-model.md', LocalEngine.exportMarkdown(), 'text/markdown;charset=utf-8');
+}
+
+function downloadJson() {
+  triggerDownload('meridian-backup.json', LocalEngine.exportJson(), 'application/json;charset=utf-8');
+}
+
+function importJsonBackup(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const res = LocalEngine.importBackupJson(String(reader.result || '{}'));
+      appState = res.state;
+      activeSessionId = appState.sessions?.[0]?.id || null;
+      closeSettingsModal();
+      renderAll();
+      toast('备份已导入本机');
+    } catch (err) {
+      toast('导入失败：' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function resetDatabase() {
+  if (!confirm('确定清空当前设备上的全部 Meridian 数据？（API Key 会保留）')) return;
+  const res = LocalEngine.resetEmpty();
+  appState = res.state;
+  activeSessionId = appState.sessions?.[0]?.id || null;
+  closeSettingsModal();
+  renderAll();
+  toast('已清空');
+}
+
+Object.assign(window, {
+  switchTab,
+  setModelTab,
+  toggleSessionMenu,
+  selectSession,
+  createNewSession,
+  deleteCurrentSession,
+  sendChatMessage,
+  handleFileImport,
+  resolveProposal,
+  deleteItem,
+  openRoutineEdit,
+  closeModal,
+  openSettingsModal,
+  closeSettingsModal,
+  saveSettings,
+  downloadMarkdown,
+  downloadJson,
+  importJsonBackup,
+  resetDatabase
+});
+
+// Register Service Worker for offline iOS PWA support
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+renderAll();

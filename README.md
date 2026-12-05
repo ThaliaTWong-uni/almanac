@@ -24,7 +24,7 @@
 
 ### 方式一：直接使用在线 PWA（推荐 · 0 服务器成本）
 
-1. 在电脑或 iPhone Safari 打开 https://thaliatwong-uni.github.io/meridian/（iPhone 可点「分享 → 添加到主屏幕」全屏使用）；
+1. 在电脑或 iPhone Safari 打开 https://thaliatwong-uni.github.io/meridian/
 2. 点击右上角 **`⚙`**，填入你自己的 **OpenAI 兼容 API Key**（默认适配 DeepSeek `https://api.deepseek.com` / `deepseek-flash`）；
 3. **（可选）免费跨端云同步**：在 `⚙` 中填入仅含 `gist` 权限的 GitHub Token，Meridian 会自动在你的账号下创建私密 Secret Gist（`meridian-cloud-data.json`），实现手机与电脑自动同步。
 

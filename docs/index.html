@@ -104,10 +104,19 @@
       <section class="dual-timeline-section">
         <div class="dual-timeline-header">
           <div class="dual-col-head left"><h2>经历</h2></div>
-          <div class="dual-axis-spacer"></div>
+          <div class="timeline-filter-wrap">
+            <button id="timeline-filter-trigger" class="timeline-filter-btn" onclick="toggleTimelineFilter(event)">
+              <span id="timeline-filter-label">近期</span>
+              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <div id="timeline-filter-menu" class="session-menu timeline-filter-menu hidden"></div>
+          </div>
           <div class="dual-col-head right"><h2>思绪</h2></div>
         </div>
         <div id="dual-timeline-body" class="dual-timeline-body"></div>
+        <div id="timeline-more-wrap" class="timeline-more-wrap hidden"></div>
       </section>
 
       <section class="mirror-rhythm-section">

@@ -3,6 +3,8 @@ let currentTab = 'chat';
 let activeSessionId = null;
 let modelTab = 'habits'; // 'habits' | 'principles' | 'goals' | 'beliefs'
 let evoFilter = 'all'; // 'all' | 'belief' | 'goal' | 'principle' | 'habit'
+let timelineFilter = 'recent';
+let timelineLimit = 10;
 
 const changeTypeMap = {
   created: '初次确立',
@@ -120,6 +122,30 @@ function toggleSessionMenu(e) {
 function closeSessionMenu() {
   document.getElementById('session-menu')?.classList.add('hidden');
   document.getElementById('session-trigger')?.classList.remove('open');
+  document.getElementById('timeline-filter-menu')?.classList.add('hidden');
+  document.getElementById('timeline-filter-trigger')?.classList.remove('open');
+}
+
+function toggleTimelineFilter(e) {
+  e.stopPropagation();
+  const menu = document.getElementById('timeline-filter-menu');
+  const trigger = document.getElementById('timeline-filter-trigger');
+  const isHidden = menu.classList.contains('hidden');
+  closeSessionMenu();
+  menu.classList.toggle('hidden', !isHidden);
+  trigger.classList.toggle('open', isHidden);
+}
+
+function selectTimelineFilter(val) {
+  timelineFilter = val;
+  timelineLimit = 10;
+  closeSessionMenu();
+  renderDualTimeline();
+}
+
+function loadMoreTimeline() {
+  timelineLimit += 15;
+  renderDualTimeline();
 }
 
 document.addEventListener('click', closeSessionMenu);
@@ -413,15 +439,28 @@ function renderModelList() {
   }
 }
 
+function getItemMonthKey(isoStr) {
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(ym) {
+  const [y, m] = ym.split('-');
+  return `${y} 年 ${Number(m)} 月`;
+}
+
 function renderDualTimeline() {
   if (!appState) return;
   const body = document.getElementById('dual-timeline-body');
-  const items = [
+  const moreWrap = document.getElementById('timeline-more-wrap');
+  const allItems = [
     ...(appState.experiences || []).map(e => ({
       kind: 'experience',
       id: e.id,
       text: e.summary,
       meta: e.occurred_at,
+      monthKey: getItemMonthKey(e.created_at),
       sortKey: e.created_at || ''
     })),
     ...(appState.thoughts || []).map(t => ({
@@ -429,16 +468,48 @@ function renderDualTimeline() {
       id: t.id,
       text: t.text,
       meta: formatLocalTime(t.created_at),
+      monthKey: getItemMonthKey(t.created_at),
       sortKey: t.created_at || ''
     }))
   ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
 
-  if (!items.length) {
+  const months = [...new Set(allItems.map(it => it.monthKey).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  const labelEl = document.getElementById('timeline-filter-label');
+  const menuEl = document.getElementById('timeline-filter-menu');
+  if (labelEl && menuEl) {
+    labelEl.textContent =
+      timelineFilter === 'recent' ? '近期' : timelineFilter === 'all' ? '全部' : timelineFilter.replace('-', '.');
+
+    const opts = [
+      { val: 'recent', text: '近期' },
+      { val: 'all', text: `全部记录 (${allItems.length})` },
+      ...months.map(m => ({ val: m, text: formatMonthLabel(m) }))
+    ];
+    menuEl.innerHTML = opts
+      .map(
+        o => `
+        <button class="session-option ${timelineFilter === o.val ? 'active' : ''}" onclick="selectTimelineFilter('${o.val}')">
+          <span class="session-option-title">${esc(o.text)}</span>
+          ${timelineFilter === o.val ? '<span class="session-check">✓</span>' : ''}
+        </button>`
+      )
+      .join('');
+  }
+
+  let filtered = allItems;
+  if (timelineFilter !== 'recent' && timelineFilter !== 'all') {
+    filtered = allItems.filter(it => it.monthKey === timelineFilter);
+  }
+  const visible = timelineFilter === 'recent' ? filtered.slice(0, timelineLimit) : filtered;
+  const remaining = filtered.length - visible.length;
+
+  if (!visible.length) {
     body.innerHTML = '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';
+    if (moreWrap) moreWrap.classList.add('hidden');
     return;
   }
 
-  body.innerHTML = items
+  body.innerHTML = visible
     .map(it => {
       const delBtn = `<button class="link-btn dual-entry-del" onclick="${it.kind === 'experience' ? `deleteExperience('${it.id}')` : `deleteThought('${it.id}')`}">删除</button>`;
       const metaHtml = it.kind === 'experience'
@@ -466,6 +537,16 @@ function renderDualTimeline() {
         </div>`;
     })
     .join('');
+
+  if (moreWrap) {
+    if (remaining > 0) {
+      moreWrap.classList.remove('hidden');
+      moreWrap.innerHTML = `<button class="link-btn" onclick="loadMoreTimeline()">查看更早（还有 ${remaining} 条）</button>`;
+    } else {
+      moreWrap.classList.add('hidden');
+      moreWrap.innerHTML = '';
+    }
+  }
 }
 
 // Explore renders the unified Evolution Model
@@ -845,6 +926,9 @@ Object.assign(window, {
   openModelAddModal,
   setEvoFilter,
   toggleSessionMenu,
+  toggleTimelineFilter,
+  selectTimelineFilter,
+  loadMoreTimeline,
   selectSession,
   createNewSession,
   deleteCurrentSession,

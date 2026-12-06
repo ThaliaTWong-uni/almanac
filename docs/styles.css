@@ -14,8 +14,8 @@
   --principle: #34d399;
   --habit: #38bdf8;
   --thought: #f472b6;
-  --thought-pos: #fbbf24;
-  --thought-neu: #818cf8;
+  --thought-pos: #60a5fa;
+  --thought-neu: #64748b;
   --thought-neg: #fb7185;
   --danger: #f87171;
 }
@@ -35,8 +35,8 @@
   --principle: #059669;
   --habit: #0284c7;
   --thought: #db2777;
-  --thought-pos: #f59e0b;
-  --thought-neu: #6366f1;
+  --thought-pos: #3b82f6;
+  --thought-neu: #9ca3af;
   --thought-neg: #e11d48;
   --danger: #dc2626;
 }
@@ -548,7 +548,7 @@ body {
   border-left-color: color-mix(in srgb, var(--thought-pos) 65%, transparent);
 }
 .dual-cell.right .dual-entry.thought-neutral {
-  border-left-color: color-mix(in srgb, var(--thought-neu) 35%, transparent);
+  border-left-color: color-mix(in srgb, var(--thought-neu) 45%, transparent);
 }
 .dual-cell.right .dual-entry.thought-negative {
   border-left-color: color-mix(in srgb, var(--thought-neg) 60%, transparent);

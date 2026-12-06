@@ -7,6 +7,7 @@ let modelTab = 'habits';
 let timelineFilter = null; // null = recent, or 'YYYY-MM'
 let timelinePickerYear = new Date().getFullYear();
 let timelineLimit = 10;
+let timelineFocus = 'both'; // 'both' | 'experience' | 'thought'
 
 const changeTypeMap = {
   created: '初次确立',
@@ -403,6 +404,12 @@ function getThoughtValence(t) {
   return 'neutral';
 }
 
+function toggleTimelineFocus(target) {
+  timelineFocus = timelineFocus === target ? 'both' : target;
+  timelineLimit = 10;
+  renderMirror();
+}
+
 function renderMirror() {
   const body = document.getElementById('dual-timeline-body');
   const moreWrap = document.getElementById('timeline-more-wrap');
@@ -448,16 +455,38 @@ function renderMirror() {
     `;
   }
 
-  const filtered = timelineFilter ? allItems.filter(it => it.monthKey === timelineFilter) : allItems;
+  const expBtn = document.getElementById('timeline-col-exp');
+  const thBtn = document.getElementById('timeline-col-thought');
+  if (expBtn) {
+    expBtn.classList.toggle('dimmed', timelineFocus === 'thought');
+    expBtn.classList.toggle('focused', timelineFocus === 'experience');
+  }
+  if (thBtn) {
+    thBtn.classList.toggle('dimmed', timelineFocus === 'experience');
+    thBtn.classList.toggle('focused', timelineFocus === 'thought');
+  }
+
+  let filtered = timelineFilter ? allItems.filter(it => it.monthKey === timelineFilter) : allItems;
+  if (timelineFocus !== 'both') {
+    filtered = filtered.filter(it => it.kind === timelineFocus);
+  }
   const visible = filtered.slice(0, timelineLimit);
   const remaining = filtered.length - visible.length;
+
+  body.classList.toggle('mode-single', timelineFocus !== 'both');
 
   body.innerHTML = visible.length
     ? visible
         .map(it => {
           const delBtn = `<button class="link-btn dual-entry-del" onclick="deleteItem('${it.kind === 'experience' ? 'experiences' : 'thoughts'}','${it.id}')">删除</button>`;
-          const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(it.meta)}</span>` : `<span>${esc(it.meta)}</span>${delBtn}`;
           const vClass = it.kind === 'thought' ? ` thought-${it.valence || 'neutral'}` : '';
+          if (timelineFocus !== 'both') {
+            const dotCls = it.kind === 'experience' ? 'exp' : `thought thought-${it.valence || 'neutral'}`;
+            const metaHtml = `<span>${esc(it.meta)}</span>${delBtn}`;
+            const card = `<div class="dual-entry${vClass}"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
+            return `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell single">${card}</div></div>`;
+          }
+          const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(it.meta)}</span>` : `<span>${esc(it.meta)}</span>${delBtn}`;
           const card = `<div class="dual-entry${vClass}"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
           if (it.kind === 'experience') {
             return `<div class="dual-row"><div class="dual-cell left">${card}</div><div class="dual-axis-node"><span class="axis-dot exp"></span></div><div class="dual-cell right empty"></div></div>`;
@@ -815,6 +844,7 @@ Object.assign(window, {
   setModelTab,
   toggleSessionMenu,
   toggleTimelineFilter,
+  toggleTimelineFocus,
   shiftTimelineYear,
   selectTimelineFilter,
   loadMoreTimeline,

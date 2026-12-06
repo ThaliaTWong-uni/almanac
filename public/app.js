@@ -3,7 +3,8 @@ let currentTab = 'chat';
 let activeSessionId = null;
 let modelTab = 'habits'; // 'habits' | 'principles' | 'goals' | 'beliefs'
 let evoFilter = 'all'; // 'all' | 'belief' | 'goal' | 'principle' | 'habit'
-let timelineFilter = 'recent';
+let timelineFilter = null;
+let timelinePickerYear = new Date().getFullYear();
 let timelineLimit = 10;
 
 const changeTypeMap = {
@@ -136,8 +137,13 @@ function toggleTimelineFilter(e) {
   trigger.classList.toggle('open', isHidden);
 }
 
+function shiftTimelineYear(delta) {
+  timelinePickerYear += delta;
+  renderDualTimeline();
+}
+
 function selectTimelineFilter(val) {
-  timelineFilter = val;
+  timelineFilter = timelineFilter === val ? null : val;
   timelineLimit = 10;
   closeSessionMenu();
   renderDualTimeline();
@@ -473,34 +479,29 @@ function renderDualTimeline() {
     }))
   ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
 
-  const months = [...new Set(allItems.map(it => it.monthKey).filter(Boolean))].sort((a, b) => b.localeCompare(a));
-  const labelEl = document.getElementById('timeline-filter-label');
+  const monthsWithData = new Set(allItems.map(it => it.monthKey).filter(Boolean));
+  const triggerEl = document.getElementById('timeline-filter-trigger');
   const menuEl = document.getElementById('timeline-filter-menu');
-  if (labelEl && menuEl) {
-    labelEl.textContent =
-      timelineFilter === 'recent' ? '近期' : timelineFilter === 'all' ? '全部' : timelineFilter.replace('-', '.');
-
-    const opts = [
-      { val: 'recent', text: '近期' },
-      { val: 'all', text: `全部记录 (${allItems.length})` },
-      ...months.map(m => ({ val: m, text: formatMonthLabel(m) }))
-    ];
-    menuEl.innerHTML = opts
-      .map(
-        o => `
-        <button class="session-option ${timelineFilter === o.val ? 'active' : ''}" onclick="selectTimelineFilter('${o.val}')">
-          <span class="session-option-title">${esc(o.text)}</span>
-          ${timelineFilter === o.val ? '<span class="session-check">✓</span>' : ''}
-        </button>`
-      )
-      .join('');
+  if (triggerEl) triggerEl.classList.toggle('filtered', Boolean(timelineFilter));
+  if (menuEl) {
+    const cells = Array.from({ length: 12 }, (_, i) => {
+      const key = `${timelinePickerYear}-${String(i + 1).padStart(2, '0')}`;
+      const has = monthsWithData.has(key);
+      const active = timelineFilter === key;
+      return `<button class="month-cell ${active ? 'active' : ''}" ${has ? `onclick="selectTimelineFilter('${key}')"` : 'disabled'}>${i + 1}月</button>`;
+    }).join('');
+    menuEl.innerHTML = `
+      <div class="month-picker-head">
+        <button class="month-picker-nav" onclick="shiftTimelineYear(-1)">‹</button>
+        <span class="month-picker-year">${timelinePickerYear}</span>
+        <button class="month-picker-nav" onclick="shiftTimelineYear(1)">›</button>
+      </div>
+      <div class="month-grid">${cells}</div>
+    `;
   }
 
-  let filtered = allItems;
-  if (timelineFilter !== 'recent' && timelineFilter !== 'all') {
-    filtered = allItems.filter(it => it.monthKey === timelineFilter);
-  }
-  const visible = timelineFilter === 'recent' ? filtered.slice(0, timelineLimit) : filtered;
+  const filtered = timelineFilter ? allItems.filter(it => it.monthKey === timelineFilter) : allItems;
+  const visible = timelineFilter ? filtered : filtered.slice(0, timelineLimit);
   const remaining = filtered.length - visible.length;
 
   if (!visible.length) {
@@ -927,6 +928,7 @@ Object.assign(window, {
   setEvoFilter,
   toggleSessionMenu,
   toggleTimelineFilter,
+  shiftTimelineYear,
   selectTimelineFilter,
   loadMoreTimeline,
   selectSession,

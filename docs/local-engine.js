@@ -104,18 +104,34 @@ function loadState() {
 
 const GIST_FILENAME = 'meridian-cloud-data.json';
 let syncTimer = null;
+let isPushingToGist = false;
+let needsAnotherPush = false;
 let onSyncStatusChange = () => {};
+
+function cleanToken(t) {
+  return String(t || '').replace(/\s+/g, '');
+}
+
+async function readGhError(res) {
+  try {
+    const data = await res.json();
+    if (data?.message) return `HTTP ${res.status}: ${data.message}`;
+  } catch {
+    // ignore parse error
+  }
+  return `HTTP ${res.status}`;
+}
 
 function saveState(state, { skipSync = false } = {}) {
   if (!skipSync) {
     state.meta = { ...(state.meta || {}), updatedAt: new Date().toISOString() };
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  if (!skipSync && state.settings?.githubToken) {
+  if (!skipSync && cleanToken(state.settings?.githubToken)) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
       pushStateToGist().catch(() => {});
-    }, 1000);
+    }, 4000);
   }
 }
 
@@ -140,7 +156,8 @@ function buildCloudPayload(state) {
 async function findOrCreateMeridianGist(token, state) {
   const headers = {
     Authorization: `Bearer ${token}`,
-    Accept: 'application/vnd.github+json'
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
   };
 
   if (state.settings.gistId) {
@@ -150,7 +167,7 @@ async function findOrCreateMeridianGist(token, state) {
 
   // Search existing secret gists
   const listRes = await fetch('https://api.github.com/gists?per_page=50', { headers });
-  if (!listRes.ok) throw new Error(`GitHub 鉴权失败 (HTTP ${listRes.status})`);
+  if (!listRes.ok) throw new Error(await readGhError(listRes));
   const gists = await listRes.json();
   const found = gists.find(g => g.files && g.files[GIST_FILENAME]);
   if (found) {
@@ -169,15 +186,22 @@ async function findOrCreateMeridianGist(token, state) {
       files: { [GIST_FILENAME]: { content: buildCloudPayload(state) } }
     })
   });
-  if (!createRes.ok) throw new Error(`创建私有 Gist 失败 (HTTP ${createRes.status})`);
+  if (!createRes.ok) throw new Error(await readGhError(createRes));
   return createRes.json();
 }
 
 async function pushStateToGist() {
   const state = loadState();
-  const token = (state.settings?.githubToken || '').trim();
+  const token = cleanToken(state.settings?.githubToken);
   if (!token) return null;
 
+  if (isPushingToGist) {
+    needsAnotherPush = true;
+    return null;
+  }
+
+  isPushingToGist = true;
+  needsAnotherPush = false;
   onSyncStatusChange('同步中…');
   try {
     let gistId = state.settings.gistId;
@@ -192,13 +216,14 @@ async function pushStateToGist() {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         files: { [GIST_FILENAME]: { content: buildCloudPayload(state) } }
       })
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(await readGhError(res));
 
     const syncTime = new Date().toISOString();
     const latest = loadState();
@@ -210,12 +235,21 @@ async function pushStateToGist() {
   } catch (err) {
     onSyncStatusChange(`同步失败: ${err.message}`);
     throw err;
+  } finally {
+    isPushingToGist = false;
+    if (needsAnotherPush) {
+      needsAnotherPush = false;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        pushStateToGist().catch(() => {});
+      }, 4000);
+    }
   }
 }
 
 async function pullOrSyncWithGist() {
   const local = loadState();
-  const token = (local.settings?.githubToken || '').trim();
+  const token = cleanToken(local.settings?.githubToken);
   if (!token) return { synced: false, state: local };
 
   onSyncStatusChange('同步中…');
@@ -267,7 +301,16 @@ async function pullOrSyncWithGist() {
     return { synced: true, direction: 'pull', state: merged };
   }
 
-  // Otherwise local is newer -> push local to cloud
+  // Already identical — skip redundant PATCH to avoid GitHub 403 rate limits
+  if (remoteState && remoteTime && remoteTime === localTime) {
+    local.settings.gistId = gistId;
+    local.meta.lastSyncAt = new Date().toISOString();
+    saveState(local, { skipSync: true });
+    onSyncStatusChange('已是最新');
+    return { synced: true, direction: 'noop', state: local };
+  }
+
+  // Local is genuinely newer -> push local to cloud
   local.settings.gistId = gistId;
   saveState(local, { skipSync: true });
   const pushed = await pushStateToGist();
@@ -958,8 +1001,9 @@ export const LocalEngine = {
     if (apiModel !== undefined) state.settings.apiModel = apiModel;
     if (apiKey !== undefined && apiKey !== '__KEEP__') state.settings.apiKey = apiKey;
     if (githubToken !== undefined && githubToken !== '__KEEP__') {
-      if (githubToken !== state.settings.githubToken) state.settings.gistId = '';
-      state.settings.githubToken = githubToken;
+      const cleaned = cleanToken(githubToken);
+      if (cleaned !== state.settings.githubToken) state.settings.gistId = '';
+      state.settings.githubToken = cleaned;
     }
     saveState(state, { skipSync: true });
     return { state };

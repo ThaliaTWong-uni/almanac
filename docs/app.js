@@ -68,11 +68,16 @@ function toast(msg) {
 }
 
 // Theme
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  const meta = document.getElementById('theme-color-meta');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0e1015' : '#fafafa');
+}
 const savedTheme = localStorage.getItem('meridian_theme') || 'light';
-document.documentElement.setAttribute('data-theme', savedTheme);
+applyTheme(savedTheme);
 document.getElementById('theme-toggle').addEventListener('click', () => {
   const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
+  applyTheme(next);
   localStorage.setItem('meridian_theme', next);
 });
 

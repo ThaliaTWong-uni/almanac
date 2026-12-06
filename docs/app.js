@@ -426,7 +426,7 @@ function renderMirror() {
   }
 
   const filtered = timelineFilter ? allItems.filter(it => it.monthKey === timelineFilter) : allItems;
-  const visible = timelineFilter ? filtered : filtered.slice(0, timelineLimit);
+  const visible = filtered.slice(0, timelineLimit);
   const remaining = filtered.length - visible.length;
 
   body.innerHTML = visible.length

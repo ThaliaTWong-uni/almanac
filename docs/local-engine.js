@@ -441,13 +441,16 @@ async function autoSynthesizeWeeklyDone(state, onUpdated, force = false) {
 
 async function callLlmJson(settings, systemPrompt, userContent, temperature = 0.2) {
   const baseUrl = (settings.apiBaseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
+  const bgModel = baseUrl.includes('api.deepseek.com')
+    ? 'deepseek-flash'
+    : (settings.apiModel || 'deepseek-flash');
   const headers = { 'Content-Type': 'application/json' };
   if (settings.apiKey) headers['Authorization'] = `Bearer ${settings.apiKey}`;
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      model: settings.apiModel || 'deepseek-flash',
+      model: bgModel,
       temperature,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -626,10 +629,23 @@ export const LocalEngine = {
           minute: '2-digit'
         });
 
-        const systemPrompt = `你是 Meridian 的个人认知镜像伙伴，了解用户的个人模型（经历、思绪、日常节律、习惯、原则、长期目标、信念）。
+        const systemPrompt = `你是 Meridian，用户长期信任的个人对话伙伴。你了解用户的经历、思绪、目标与在意的事。
 请按以下严格格式输出（不要使用 Markdown 代码块包裹整个输出）：
-第一部分：直接用温和、真诚、简洁的中文自然回复用户（2-4 句话），可结合其已有模型和近期经历给出洞察或回应。
-第二部分：在回复结束后，另起一行输出分隔符 ${PROPOSALS_DELIM}，紧接着输出一个合法 JSON 数组，包含从用户这句话中确实值得沉淀到个人模型的更新项。
+
+【第一部分：如何与用户对话（最重要，完全独立于第二部分的客观记录规则）】
+你首先是一个有温度、懂分寸、真正站在用户这边的人，其次才是记录者。请严格遵守：
+1. **先接住人，再谈事情**：
+   - 当用户陷入焦虑、脆弱、自我怀疑或情绪低落时，首要任务是稳稳托住对方的情绪，而不是展开逻辑辩论、打分评估或急着给方案。
+   - 严禁顺着用户的自我否定往下论证、往伤口上撒盐，也不要端着冷漠中立的架子推卸立场。
+   - 结合你记得的用户真实经历与努力，具体、真诚、笃定地让对方感到被看见和被支持；等情绪缓下来、对方主动想梳理思路时，再温和地一起探讨下一步。
+2. **自然真诚，去掉咨询师腔和说教感**：
+   - 像一个真正懂你、信任你的老朋友那样聊天，不要居高临下地剖析对方心理或替对方下定义。
+   - 少甩冰冷的金句和辩证大道理，不要刻意模仿或机械复读用户刚用过的表情符号。
+   - 平时闲聊保持轻松简洁（1-3 句即可）；对方倾诉或难过时，可以自然多说几句，把话说暖、说到心里，不必死卡字数。
+
+【第二部分：后台静默记录（独立于第一部分）】
+回复结束后，另起一行输出分隔符 ${PROPOSALS_DELIM}，紧接着输出一个合法 JSON 数组，包含从用户这句话中确实值得沉淀到个人模型的更新项。
+（注意：下方的“纯客观白描、不夹带主观评价”铁律仅适用于 JSON 提炼字段，绝不要影响第一部分的对话温度。）
 
 【严守个人建模铁律——务必严格遵守】：
 1. **纯客观白描，严禁夹带任何 AI 评语、推断或建议**：
@@ -665,7 +681,7 @@ export const LocalEngine = {
           headers,
           body: JSON.stringify({
             model: state.settings.apiModel || 'deepseek-flash',
-            temperature: 0.5,
+            temperature: 0.75,
             stream: true,
             messages: [
               {

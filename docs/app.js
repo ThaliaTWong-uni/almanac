@@ -386,6 +386,23 @@ function formatMonthLabel(ym) {
   return `${y} 年 ${Number(m)} 月`;
 }
 
+function getThoughtValence(t) {
+  if (t?.valence === 'positive' || t?.valence === 'negative' || t?.valence === 'neutral') {
+    return t.valence;
+  }
+  const text = String(t?.text || '');
+  if (/最好是.*而不是|转化为具体|想改变.*心态|不再.*自我攻击|理清|想通/.test(text)) {
+    return 'positive';
+  }
+  if (/焦虑|烦躁|失败|平庸|难受|委屈|迷茫|卡住|沮丧|抑郁|内耗|压力|讨厌|崩溃|疲惫|虚度|不够|不确定|害怕|担心|自责|自我攻击|打压|怀疑/.test(text)) {
+    return 'negative';
+  }
+  if (/喜欢|精彩|开心|高兴|满足|治愈|轻松|舒坦|温柔|灯塔|突破|底气|期待|珍惜|充实|热爱|欣赏/.test(text)) {
+    return 'positive';
+  }
+  return 'neutral';
+}
+
 function renderMirror() {
   const body = document.getElementById('dual-timeline-body');
   const moreWrap = document.getElementById('timeline-more-wrap');
@@ -402,6 +419,7 @@ function renderMirror() {
       kind: 'thought',
       id: t.id,
       text: t.text,
+      valence: getThoughtValence(t),
       meta: formatLocalTime(t.created_at),
       monthKey: getItemMonthKey(t.created_at),
       sortKey: t.created_at || ''
@@ -439,11 +457,12 @@ function renderMirror() {
         .map(it => {
           const delBtn = `<button class="link-btn dual-entry-del" onclick="deleteItem('${it.kind === 'experience' ? 'experiences' : 'thoughts'}','${it.id}')">删除</button>`;
           const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(it.meta)}</span>` : `<span>${esc(it.meta)}</span>${delBtn}`;
-          const card = `<div class="dual-entry"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
+          const vClass = it.kind === 'thought' ? ` thought-${it.valence || 'neutral'}` : '';
+          const card = `<div class="dual-entry${vClass}"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
           if (it.kind === 'experience') {
             return `<div class="dual-row"><div class="dual-cell left">${card}</div><div class="dual-axis-node"><span class="axis-dot exp"></span></div><div class="dual-cell right empty"></div></div>`;
           }
-          return `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot thought"></span></div><div class="dual-cell right">${card}</div></div>`;
+          return `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot thought thought-${it.valence || 'neutral'}"></span></div><div class="dual-cell right">${card}</div></div>`;
         })
         .join('')
     : '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';

@@ -347,6 +347,10 @@ function normalizeProposals(list) {
       // Normalize common LLM field aliases so text/summary/title are never blank
       if (kind === 'thought') {
         payload.text = payload.text || payload.summary || payload.content || payload.statement || payload.sourceQuote || '';
+        const rawV = String(payload.valence || payload.sentiment || '').toLowerCase().trim();
+        if (/^(pos|positive|正向|积极|正面)/.test(rawV)) payload.valence = 'positive';
+        else if (/^(neg|negative|负向|消极|负面)/.test(rawV)) payload.valence = 'negative';
+        else payload.valence = 'neutral';
       } else if (kind === 'experience') {
         payload.summary = payload.summary || payload.text || payload.content || '';
       } else if (kind === 'routine') {
@@ -663,7 +667,7 @@ export const LocalEngine = {
 
 数组元素必须包含 "kind" 和 "payload"，严格按以下字段名返回：
 - experience: {"summary":"客观事实描述","category":"饮食|健康|工作|关系|日常","occurredAt":"MM-DD HH:mm"}
-- thought: {"text":"用户的想法或偏好","tag":"偏好|反思|随想","mood":"觉察"}
+- thought: {"text":"用户的想法或偏好","tag":"偏好|反思|随想","mood":"觉察","valence":"positive|negative|neutral"}（valence 标明情绪底色：positive=积极/喜爱/启发/想通/笃定，negative=焦虑/烦躁/低落/挫败/自我怀疑/讨厌，neutral=平静/中性观察）
 - routine: {"timeStr":"HH:MM","title":"固定作息内容","energy":60}
 - habit: {"name":"习惯名称","cue":"触发情境","action":"行为","positive":true,"sourceQuote":"逐字摘录用户原话"}
 - principle: {"title":"原则标题","description":"说明","context":"通用","sourceQuote":"逐字摘录用户原话"}
@@ -888,6 +892,7 @@ export const LocalEngine = {
           text: p.text || '',
           tag: p.tag || '随想',
           mood: p.mood || '觉察',
+          valence: p.valence || 'neutral',
           created_at: now
         });
       } else if (prop.kind === 'routine') {

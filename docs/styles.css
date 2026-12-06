@@ -14,6 +14,9 @@
   --principle: #34d399;
   --habit: #38bdf8;
   --thought: #f472b6;
+  --thought-pos: #fbbf24;
+  --thought-neu: #818cf8;
+  --thought-neg: #fb7185;
   --danger: #f87171;
 }
 
@@ -32,6 +35,9 @@
   --principle: #059669;
   --habit: #0284c7;
   --thought: #db2777;
+  --thought-pos: #f59e0b;
+  --thought-neu: #6366f1;
+  --thought-neg: #e11d48;
   --danger: #dc2626;
 }
 
@@ -519,7 +525,10 @@ body {
 }
 
 .axis-dot.exp { background: var(--principle); }
-.axis-dot.thought { background: var(--accent); }
+.axis-dot.thought,
+.axis-dot.thought-neutral { background: var(--thought-neu); }
+.axis-dot.thought-positive { background: var(--thought-pos); }
+.axis-dot.thought-negative { background: var(--thought-neg); }
 
 .dual-entry {
   display: inline-flex;
@@ -527,6 +536,22 @@ body {
   gap: 3px;
   max-width: 100%;
   padding: 2px 0;
+}
+
+.dual-cell.right .dual-entry.thought-positive,
+.dual-cell.right .dual-entry.thought-neutral,
+.dual-cell.right .dual-entry.thought-negative {
+  padding-left: 9px;
+  border-left: 2px solid transparent;
+}
+.dual-cell.right .dual-entry.thought-positive {
+  border-left-color: color-mix(in srgb, var(--thought-pos) 65%, transparent);
+}
+.dual-cell.right .dual-entry.thought-neutral {
+  border-left-color: color-mix(in srgb, var(--thought-neu) 35%, transparent);
+}
+.dual-cell.right .dual-entry.thought-negative {
+  border-left-color: color-mix(in srgb, var(--thought-neg) 60%, transparent);
 }
 
 .dual-entry-text {

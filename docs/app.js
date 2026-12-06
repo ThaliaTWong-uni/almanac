@@ -481,6 +481,20 @@ function renderModelList() {
       ? appState.beliefs
           .map(b => {
             const revs = [...(b.revisions || [])].reverse();
+            if (revs.length <= 1) {
+              const r = revs[0] || {};
+              const body = r.statement && r.statement !== b.topic ? `<div class="evo-step-text">${esc(r.statement)}</div>` : '';
+              return `
+          <div class="evo-group">
+            <div class="evo-group-head">
+              <span class="evo-group-title">${esc(b.topic)}</span>
+              <button class="link-btn evo-del" onclick="deleteItem('beliefs','${b.id}')">删除</button>
+            </div>
+            ${body}
+            <div class="evo-step-meta">${esc(formatLocalTime(r.created_at || b.updated_at))}</div>
+            ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
+          </div>`;
+            }
             return `
           <div class="evo-group">
             <div class="evo-group-head">
@@ -494,7 +508,7 @@ function renderModelList() {
                 <div class="evo-step ${idx === 0 ? 'current' : 'past'}">
                   <span class="evo-step-dot belief"></span>
                   <div class="evo-step-text">${esc(r.statement)}</div>
-                  <div class="evo-step-meta">${esc(r.version_label)} · ${esc(formatLocalTime(r.created_at))}${r.trigger_event ? ` · ${esc(r.trigger_event)}` : ''}</div>
+                  <div class="evo-step-meta">${esc(formatLocalTime(r.created_at))}</div>
                   ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
                 </div>`
                 )
@@ -509,16 +523,24 @@ function renderModelList() {
       ? appState.goals
           .map(g => {
             const revs = [...(g.revisions || [])].reverse();
+            if (revs.length <= 1) {
+              const r = revs[0] || {};
+              return `
+          <div class="evo-group">
+            <div class="evo-group-head">
+              <span class="evo-group-title">${esc(g.title)}</span>
+              <button class="link-btn evo-del" onclick="deleteItem('goals','${g.id}')">删除</button>
+            </div>
+            <div class="evo-step-meta">${esc(formatLocalTime(r.created_at || g.updated_at))}</div>
+            ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
+          </div>`;
+            }
             return `
           <div class="evo-group">
             <div class="evo-group-head">
               <span class="evo-group-title">${esc(g.title)}</span>
-              <div class="row-gap">
-                <span class="muted text-xs">${esc(g.horizon)}</span>
-                <button class="link-btn evo-del" onclick="deleteItem('goals','${g.id}')">删除</button>
-              </div>
+              <button class="link-btn evo-del" onclick="deleteItem('goals','${g.id}')">删除</button>
             </div>
-            <div class="progress-line"><div class="progress-fill" style="width:${g.progress || 0}%"></div></div>
             <div class="evo-trail">
               ${revs
                 .map(
@@ -526,7 +548,7 @@ function renderModelList() {
                 <div class="evo-step ${idx === 0 ? 'current' : 'past'}">
                   <span class="evo-step-dot goal"></span>
                   <div class="evo-step-text">${esc(r.vision)}</div>
-                  <div class="evo-step-meta">${esc(changeTypeMap[r.change_type] || r.version_label)} · ${esc(formatLocalTime(r.created_at))}${r.reason ? ` · ${esc(r.reason)}` : ''}</div>
+                  <div class="evo-step-meta">${esc(formatLocalTime(r.created_at))}</div>
                   ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
                 </div>`
                 )

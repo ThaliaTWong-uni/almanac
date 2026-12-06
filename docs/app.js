@@ -470,6 +470,27 @@ function renderMirror() {
         )
         .join('')
     : '<div class="muted text-xs">随日常对话和经历积累，AI 会自动归纳出你的日常节律。</div>';
+
+  const doneEl = document.getElementById('dash-weekly-done');
+  if (doneEl) {
+    const dones = appState.weeklyDone || [];
+    doneEl.innerHTML = dones.length
+      ? dones
+          .map(
+            d => `
+        <div class="routine-item">
+          <div class="routine-left">
+            <span class="done-cat ${d.category === '创作' || d.category === '工作' ? 'highlight' : ''}">${esc(d.category || '生活')}</span>
+            <span class="routine-title">${esc(d.text)}</span>
+          </div>
+          <div class="routine-actions">
+            <button class="link-btn danger-text" onclick="deleteItem('weeklyDone','${d.id}')">删除</button>
+          </div>
+        </div>`
+          )
+          .join('')
+      : '<div class="muted text-xs">本周推进的具体事项会自动沉淀在这里。</div>';
+  }
 }
 
 function renderModelList() {

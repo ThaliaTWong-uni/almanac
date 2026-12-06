@@ -29,6 +29,25 @@ function nowOccurredStr() {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+function getCurrentWeekKey() {
+  const now = new Date();
+  const day = now.getDay() || 7; // Mon=1 .. Sun=7
+  const mon = new Date(now);
+  mon.setDate(now.getDate() - (day - 1));
+  const p = n => String(n).padStart(2, '0');
+  return `${mon.getFullYear()}-${p(mon.getMonth() + 1)}-${p(mon.getDate())}`;
+}
+
+function isInCurrentWeek(isoStr) {
+  if (!isoStr) return false;
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  const day = now.getDay() || 7;
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (day - 1), 0, 0, 0, 0);
+  return d >= mon;
+}
+
 function createEmptyState() {
   const now = new Date().toISOString();
   const sessId = genId('sess');
@@ -38,12 +57,13 @@ function createEmptyState() {
     experiences: [],
     thoughts: [],
     routine: [],
+    weeklyDone: [],
     habits: [],
     principles: [],
     goals: [],
     beliefs: [],
     proposals: [],
-    meta: { lastAutoSynthCount: 0, lastDeepSynthCount: 0, updatedAt: now, lastSyncAt: '' },
+    meta: { lastAutoSynthCount: 0, lastDeepSynthCount: 0, lastWeeklySynthCount: 0, updatedAt: now, lastSyncAt: '' },
     settings: {
       aiMode: 'llm',
       apiBaseUrl: 'https://api.deepseek.com',
@@ -327,6 +347,54 @@ function extractLocalFallback(text) {
 
 let isAutoRoutineRunning = false;
 let isDeepSynthRunning = false;
+let isWeeklyDoneRunning = false;
+
+async function autoSynthesizeWeeklyDone(state, onUpdated, force = false) {
+  if (isWeeklyDoneRunning || state.settings.aiMode !== 'llm' || !state.settings.apiKey) return;
+  const weekExps = (state.experiences || []).filter(e => isInCurrentWeek(e.created_at));
+  const weekThoughts = (state.thoughts || []).filter(t => isInCurrentWeek(t.created_at));
+  const totalWeek = weekExps.length + weekThoughts.length;
+  if (totalWeek === 0) return;
+  if (!force && totalWeek - (state.meta.lastWeeklySynthCount || 0) < 2) return;
+
+  isWeeklyDoneRunning = true;
+  state.meta.lastWeeklySynthCount = totalWeek;
+  saveState(state, { skipSync: true });
+
+  try {
+    const prompt = `你是 Meridian 的「本周推进（Done List）」观察员。请仅基于用户本周真实的经历和思绪，提炼出用户本周**实际推进、完成或理清**的具体事项（最多 6 条）。
+严格要求：
+1. 只记录用户已经做到、推进或理清的真实事项，绝不编造，绝不塞入待办或 AI 建议！
+2. 每条配一个二字微分类（从：创作 / 工作 / 认知 / 生活 / 健康 / 关系 中选最贴切的一个）。
+3. 语言简洁、温和、客观白描。
+只返回合法 JSON：{ "items": [ { "category": "创作", "text": "简短客观描述" } ] }`;
+
+    const parsed = await callLlmJson(
+      state.settings,
+      prompt,
+      `本周经历：\n${JSON.stringify(weekExps.map(e => `${e.occurred_at} ${e.summary}`))}\n\n本周思绪：\n${JSON.stringify(weekThoughts.map(t => t.text))}`
+    );
+    const items = Array.isArray(parsed?.items) ? parsed.items.filter(it => it?.text) : [];
+    if (items.length > 0) {
+      const latest = loadState();
+      const wk = getCurrentWeekKey();
+      const now = new Date().toISOString();
+      latest.weeklyDone = items.slice(0, 6).map(it => ({
+        id: genId('done'),
+        category: String(it.category || '生活').slice(0, 2),
+        text: String(it.text).trim(),
+        week_key: wk,
+        created_at: now
+      }));
+      saveState(latest);
+      if (onUpdated) onUpdated(latest);
+    }
+  } catch {
+    // Silent background synthesis
+  } finally {
+    isWeeklyDoneRunning = false;
+  }
+}
 
 async function callLlmJson(settings, systemPrompt, userContent, temperature = 0.2) {
   const baseUrl = (settings.apiBaseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
@@ -687,6 +755,7 @@ export const LocalEngine = {
     saveState(updated);
 
     autoSynthesizeRoutine(updated, onBackgroundUpdate, false);
+    autoSynthesizeWeeklyDone(updated, onBackgroundUpdate, false);
 
     return { engine, warning, count: proposals.length, sessionId: sess.id, state: updated };
   },
@@ -853,7 +922,10 @@ export const LocalEngine = {
 
       saveState(state);
       if (prop.kind === 'experience') autoSynthesizeRoutine(state, onBackgroundUpdate, true);
-      if (prop.kind === 'experience' || prop.kind === 'thought') autoDeepSynthesis(state, onBackgroundUpdate);
+      if (prop.kind === 'experience' || prop.kind === 'thought') {
+        autoSynthesizeWeeklyDone(state, onBackgroundUpdate, true);
+        autoDeepSynthesis(state, onBackgroundUpdate);
+      }
       return { state };
     }
 

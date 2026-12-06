@@ -52,6 +52,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
+  padding-top: env(safe-area-inset-top);
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
@@ -986,7 +987,7 @@ body {
 
 @media (max-width: 820px) {
   .today-grid, .graph-layout { grid-template-columns: 1fr; }
-  .chat-canvas { height: calc(100dvh - 96px); padding-bottom: env(safe-area-inset-bottom); }
+  .chat-canvas { height: calc(100dvh - 96px - env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
   .container { padding: 16px 14px calc(24px + env(safe-area-inset-bottom)); }
 }
 

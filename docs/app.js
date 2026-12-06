@@ -825,8 +825,14 @@ LocalEngine.setSyncListener(status => {
 
 renderAll();
 
-// Quietly sync from Private Gist on startup if configured
-if (appState.settings?.githubToken) {
+// Quietly sync from Private Gist on startup & whenever returning to the app
+let lastAutoPullAt = 0;
+
+function quietPullOnFocus() {
+  if (!appState.settings?.githubToken) return;
+  const now = Date.now();
+  if (now - lastAutoPullAt < 15000) return;
+  lastAutoPullAt = now;
   LocalEngine.syncNow()
     .then(res => {
       if (res?.synced && res.direction === 'pull' && res.state) {
@@ -837,3 +843,9 @@ if (appState.settings?.githubToken) {
     })
     .catch(() => {});
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') quietPullOnFocus();
+});
+
+quietPullOnFocus();

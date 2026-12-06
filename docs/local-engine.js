@@ -362,11 +362,13 @@ async function autoSynthesizeWeeklyDone(state, onUpdated, force = false) {
   saveState(state, { skipSync: true });
 
   try {
-    const prompt = `你是 Meridian 的「本周推进（Done List）」观察员。请仅基于用户本周真实的经历和思绪，提炼出用户本周**实际推进、完成或理清**的具体事项（最多 6 条）。
-严格要求：
-1. 只记录用户已经做到、推进或理清的真实事项，绝不编造，绝不塞入待办或 AI 建议！
-2. 每条配一个二字微分类（从：创作 / 工作 / 认知 / 生活 / 健康 / 关系 中选最贴切的一个）。
-3. 语言简洁、温和、客观白描。
+    const prompt = `你是 Meridian 的「本周推进（Done List）」观察员。请仅基于用户本周真实的经历和思绪，提炼出用户本周**实际做成、推进或彻底想通**的具体事项（宁缺毋滥）。
+严格铁律：
+1. 只记录真正有推进感的成果或突破（例如完成某个作品/任务、做出明确决定、理清某个关键心态）。
+2. 严禁把单纯的负面情绪/焦虑感叹（如“察觉年龄焦虑”“觉得自己很平庸”）当成推进事项！
+3. 严禁把普通日常吃喝逛街（如“去吃自助餐”“饭后散步”）写进本周推进！
+4. 同一个话题的多条思绪必须合并为 1 条最精炼的总结，绝不重复罗列；有几条扎实推进就写几条，没有则返回 []。
+5. 每条配一个二字微分类（创作 / 工作 / 认知 / 生活 / 健康 / 关系）。
 只返回合法 JSON：{ "items": [ { "category": "创作", "text": "简短客观描述" } ] }`;
 
     const parsed = await callLlmJson(
@@ -375,20 +377,18 @@ async function autoSynthesizeWeeklyDone(state, onUpdated, force = false) {
       `本周经历：\n${JSON.stringify(weekExps.map(e => `${e.occurred_at} ${e.summary}`))}\n\n本周思绪：\n${JSON.stringify(weekThoughts.map(t => t.text))}`
     );
     const items = Array.isArray(parsed?.items) ? parsed.items.filter(it => it?.text) : [];
-    if (items.length > 0) {
-      const latest = loadState();
-      const wk = getCurrentWeekKey();
-      const now = new Date().toISOString();
-      latest.weeklyDone = items.slice(0, 6).map(it => ({
-        id: genId('done'),
-        category: String(it.category || '生活').slice(0, 2),
-        text: String(it.text).trim(),
-        week_key: wk,
-        created_at: now
-      }));
-      saveState(latest);
-      if (onUpdated) onUpdated(latest);
-    }
+    const latest = loadState();
+    const wk = getCurrentWeekKey();
+    const now = new Date().toISOString();
+    latest.weeklyDone = items.map(it => ({
+      id: genId('done'),
+      category: String(it.category || '生活').slice(0, 2),
+      text: String(it.text).trim(),
+      week_key: wk,
+      created_at: now
+    }));
+    saveState(latest);
+    if (onUpdated) onUpdated(latest);
   } catch {
     // Silent background synthesis
   } finally {
@@ -432,22 +432,18 @@ async function autoSynthesizeRoutine(state, onUpdated, force = false) {
   saveState(state);
 
   try {
-    const prompt = `你是 Meridian 个人节律观察员。请仅基于以下用户真实记录的「经历」和「对话事实」，归纳出用户「典型一天」的日常节律画像（按时间先后排序，最多 8 条）。
-严格要求：
-1. 只归纳用户真实发生过或明确提及的作息/日常行为，绝不要编造，绝不要塞入 AI 建议！
-2. 用中性、简洁的白描（如“晚餐”“晚间护肤”“深夜仍未入睡”），不加主观评语。
-3. 有多少真实依据就归纳多少条。
+    const prompt = `你是 Meridian 个人节律观察员。请仅基于用户真实记录的「经历」，归纳出用户「典型一天」的固定作息节律（按时间先后排序，最多 6 条）。
+严格铁律：
+1. 只有跨多天重复出现或用户明确说明是每天固定作息的行为（如通常几点起床/吃饭/护肤/运动/睡觉）才算日常节律。
+2. 严禁把“某次和 AI 聊天的时间”“提及了某件事”或“某一天去某家具体餐厅/地点（如去一绪、工人文化宫）”当成日常节律！
+3. 用极简中性白描（如“晚餐”“晚间护肤”“深夜仍清醒”），不加主观评语。
+4. 如果目前还没有足够的固定作息证据，必须直接返回 {"items":[]}，宁缺毋滥，绝不硬凑！
 只返回合法 JSON：{ "items": [ { "timeStr": "HH:MM", "title": "简短客观描述", "energy": 65 } ] }`;
-
-    const recentMsgs = state.chatMessages
-      .filter(m => m.role === 'user')
-      .slice(-20)
-      .map(m => `${new Date(m.created_at).toLocaleString('zh-CN', { hour12: false })} ${m.content}`);
 
     const parsed = await callLlmJson(
       state.settings,
       prompt,
-      `历史经历：\n${JSON.stringify(state.experiences.slice(0, 40).map(e => `${e.occurred_at} [${e.category}] ${e.summary}`))}\n\n近期发言：\n${JSON.stringify(recentMsgs)}`
+      `历史经历：\n${JSON.stringify(state.experiences.slice(0, 40).map(e => `${e.occurred_at} [${e.category}] ${e.summary}`))}`
     );
     const items = Array.isArray(parsed?.items) ? parsed.items.filter(it => it?.timeStr && it?.title) : [];
     if (items.length > 0) {

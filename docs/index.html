@@ -17,7 +17,7 @@
   <!-- Minimal Top Navigation -->
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand" onclick="switchTab('chat')">
+      <div class="brand" onclick="switchTab('mirror')">
         <svg class="brand-logo" viewBox="0 0 64 64" fill="none" aria-hidden="true">
           <rect x="1" y="1" width="62" height="62" rx="15" fill="#f6f4ef" stroke="rgba(24,24,27,0.12)" stroke-width="2" />
           <path d="M19 46L32 17L45 46" stroke="#18181b" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
@@ -28,11 +28,7 @@
       </div>
 
       <nav class="top-nav">
-        <button class="nav-link active" data-tab="chat">
-          对话
-          <span id="nav-proposal-dot" class="nav-dot hidden"></span>
-        </button>
-        <button class="nav-link" data-tab="mirror">镜像</button>
+        <button class="nav-link active" data-tab="mirror">镜像</button>
         <button class="nav-link" data-tab="explore">演化</button>
       </nav>
 
@@ -56,51 +52,8 @@
   <main class="container">
     <div id="toast-container" class="toast-container"></div>
 
-    <!-- TAB 1: 对话 -->
-    <section id="tab-chat" class="tab-panel active">
-      <div class="chat-canvas">
-        <div class="chat-topbar">
-          <div class="session-dropdown" id="session-dropdown">
-            <button id="session-trigger" class="session-trigger" onclick="toggleSessionMenu(event)">
-              <span id="session-current-title">日常对话</span>
-              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </button>
-            <div id="session-menu" class="session-menu hidden"></div>
-          </div>
-        </div>
-
-        <div id="chat-messages" class="chat-messages"></div>
-
-        <div id="proposals-tray" class="proposals-tray hidden">
-          <div class="tray-head">
-            <span class="muted text-xs">从对话中提炼 <strong id="proposal-count"></strong></span>
-          </div>
-          <div id="proposals-list" class="tray-list"></div>
-        </div>
-
-        <div class="chat-composer-pill">
-          <textarea id="chat-input" rows="1" placeholder="聊聊此刻的想法、日常或变化…"></textarea>
-          <div class="composer-actions">
-            <label class="icon-btn" title="导入 Markdown / TXT 日记" style="cursor:pointer;">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
-              <input id="file-import-input" type="file" multiple accept=".md,.txt,.markdown" hidden onchange="handleFileImport(event)" />
-            </label>
-            <button id="chat-send-btn" class="send-circle-btn" onclick="sendChatMessage()" aria-label="发送">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 19V5M5 12l7-7 7 7" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: 镜像 -->
-    <section id="tab-mirror" class="tab-panel">
+    <!-- TAB 1: 镜像 -->
+    <section id="tab-mirror" class="tab-panel active">
       <section class="dual-timeline-section">
         <div class="dual-timeline-header">
           <div class="dual-col-head left">
@@ -175,22 +128,7 @@
       </div>
       <div class="form-stack">
         <label class="field">
-          <span>API 地址（DeepSeek 填 https://api.deepseek.com）</span>
-          <input id="set-api-url" type="text" placeholder="https://api.deepseek.com" />
-        </label>
-        <label class="field">
-          <span>对话模型名称（后台提炼自动走 deepseek-flash）</span>
-          <input id="set-api-model" type="text" placeholder="deepseek-v4-pro / deepseek-flash" />
-        </label>
-        <label class="field">
-          <span>API Key（仅保存在当前设备本地）</span>
-          <input id="set-api-key" type="password" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入你的 DeepSeek / OpenAI API Key" />
-        </label>
-
-        <div class="hairline"></div>
-
-        <label class="field">
-          <span>GitHub 私有 Gist 云同步（可选 · 永久免费）</span>
+          <span>GitHub 私有 Gist 云同步</span>
           <input id="set-github-token" type="password" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填入仅含 gist 权限的 GitHub Token" />
         </label>
         <div class="row-between">

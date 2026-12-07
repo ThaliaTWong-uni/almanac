@@ -1,7 +1,7 @@
 import { LocalEngine } from './local-engine.js';
 
 let appState = LocalEngine.getState();
-let currentTab = 'chat';
+let currentTab = 'mirror';
 let activeSessionId = appState.sessions?.[0]?.id || null;
 let modelTab = 'habits';
 let timelineFilter = null; // null = recent, or 'YYYY-MM'
@@ -294,8 +294,8 @@ function renderAll() {
   if (!activeSessionId || !appState.sessions.some(s => s.id === activeSessionId)) {
     activeSessionId = appState.sessions[0]?.id || null;
   }
-  document.getElementById('nav-proposal-dot').classList.toggle('hidden', appState.proposals.length === 0);
-  renderChat();
+  document.getElementById('nav-proposal-dot')?.classList.toggle('hidden', appState.proposals.length === 0);
+  if (document.getElementById('chat-messages')) renderChat();
   renderMirror();
   renderModelList();
   renderSettingsFields();
@@ -866,9 +866,12 @@ function closeModal() {
 // Settings & Backup
 function renderSettingsFields() {
   const st = appState.settings;
-  document.getElementById('set-api-url').value = st.apiBaseUrl || 'https://api.deepseek.com';
-  document.getElementById('set-api-model').value = st.apiModel || 'deepseek-flash';
-  document.getElementById('set-api-key').placeholder = st.apiKey ? '已保存（留空则保持不变）' : '输入你的 DeepSeek / OpenAI API Key';
+  const urlEl = document.getElementById('set-api-url');
+  const modelEl = document.getElementById('set-api-model');
+  const keyEl = document.getElementById('set-api-key');
+  if (urlEl) urlEl.value = st.apiBaseUrl || 'https://api.deepseek.com';
+  if (modelEl) modelEl.value = st.apiModel || 'deepseek-flash';
+  if (keyEl) keyEl.placeholder = st.apiKey ? '已保存（留空则保持不变）' : '输入你的 DeepSeek / OpenAI API Key';
   const ghInput = document.getElementById('set-github-token');
   if (ghInput) {
     ghInput.placeholder = st.githubToken ? '已连接私有 Gist（留空保持不变）' : '填入仅含 gist 权限的 GitHub Token';
@@ -895,17 +898,20 @@ function closeSettingsModal() {
 }
 
 async function saveSettings() {
-  const key = document.getElementById('set-api-key').value.trim();
+  const keyEl = document.getElementById('set-api-key');
+  const urlEl = document.getElementById('set-api-url');
+  const modelEl = document.getElementById('set-api-model');
+  const key = keyEl ? keyEl.value.trim() : '';
   const ghToken = document.getElementById('set-github-token')?.value.trim() || '';
   const res = LocalEngine.saveSettings({
     aiMode: 'llm',
-    apiBaseUrl: document.getElementById('set-api-url').value.trim() || 'https://api.deepseek.com',
-    apiModel: document.getElementById('set-api-model').value.trim() || 'deepseek-flash',
+    apiBaseUrl: urlEl ? (urlEl.value.trim() || 'https://api.deepseek.com') : undefined,
+    apiModel: modelEl ? (modelEl.value.trim() || 'deepseek-flash') : undefined,
     apiKey: key || '__KEEP__',
     githubToken: ghToken || '__KEEP__'
   });
   appState = res.state;
-  document.getElementById('set-api-key').value = '';
+  if (keyEl) keyEl.value = '';
   if (document.getElementById('set-github-token')) document.getElementById('set-github-token').value = '';
   closeSettingsModal();
   renderAll();
@@ -946,11 +952,11 @@ function triggerDownload(filename, content, mime) {
 }
 
 function downloadMarkdown() {
-  triggerDownload('meridian-self-model.md', LocalEngine.exportMarkdown(), 'text/markdown;charset=utf-8');
+  triggerDownload('almanac-self-model.md', LocalEngine.exportMarkdown(), 'text/markdown;charset=utf-8');
 }
 
 function downloadJson() {
-  triggerDownload('meridian-backup.json', LocalEngine.exportJson(), 'application/json;charset=utf-8');
+  triggerDownload('almanac-backup.json', LocalEngine.exportJson(), 'application/json;charset=utf-8');
 }
 
 function importJsonBackup(event) {
@@ -974,7 +980,7 @@ function importJsonBackup(event) {
 }
 
 function resetDatabase() {
-  if (!confirm('确定清空当前设备上的全部 Meridian 数据？（API Key 会保留）')) return;
+  if (!confirm('确定清空当前设备上的全部 Almanac 数据？（云端配置会保留）')) return;
   const res = LocalEngine.resetEmpty();
   appState = res.state;
   activeSessionId = appState.sessions?.[0]?.id || null;

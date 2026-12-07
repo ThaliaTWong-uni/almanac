@@ -645,14 +645,18 @@ function renderMirror() {
     ? appState.routine
         .map(
           r => `
-      <div class="routine-item">
-        <div class="routine-left">
-          <span class="routine-time">${esc(r.time_str)}</span>
-          <span class="routine-title">${esc(r.title)}</span>
+      <div class="swipe-wrap">
+        <div class="swipe-actions">
+          <button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('routine','${r.id}')">${TRASH_SVG}</button>
         </div>
-        <div class="routine-actions">
-          <button class="link-btn" onclick="openRoutineEdit('${r.id}')">编辑</button>
-          <button class="link-btn danger-text" onclick="deleteItem('routine','${r.id}')">删除</button>
+        <div class="routine-item">
+          <div class="routine-left">
+            <span class="routine-time" onclick="startInlineEdit(this,'routine_time','${r.id}')">${esc(r.time_str)}</span>
+            <span class="routine-title" onclick="startInlineEdit(this,'routine','${r.id}')">${esc(r.title)}</span>
+          </div>
+          <div class="routine-actions">
+            <button class="link-btn danger-text" onclick="deleteItem('routine','${r.id}')">删除</button>
+          </div>
         </div>
       </div>`
         )
@@ -666,13 +670,18 @@ function renderMirror() {
       ? dones
           .map(
             d => `
-        <div class="routine-item">
-          <div class="routine-left">
-            <span class="done-cat ${d.category === '创作' || d.category === '工作' ? 'highlight' : ''}">${esc(d.category || '生活')}</span>
-            <span class="routine-title">${esc(d.text)}</span>
+        <div class="swipe-wrap">
+          <div class="swipe-actions">
+            <button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('weeklyDone','${d.id}')">${TRASH_SVG}</button>
           </div>
-          <div class="routine-actions">
-            <button class="link-btn danger-text" onclick="deleteItem('weeklyDone','${d.id}')">删除</button>
+          <div class="routine-item">
+            <div class="routine-left">
+              <span class="done-cat ${d.category === '创作' || d.category === '工作' ? 'highlight' : ''}">${esc(d.category || '生活')}</span>
+              <span class="routine-title" onclick="startInlineEdit(this,'weeklyDone','${d.id}')">${esc(d.text)}</span>
+            </div>
+            <div class="routine-actions">
+              <button class="link-btn danger-text" onclick="deleteItem('weeklyDone','${d.id}')">删除</button>
+            </div>
           </div>
         </div>`
           )
@@ -1014,15 +1023,15 @@ LocalEngine.setSyncListener(status => {
   if (el && status) el.textContent = status;
 });
 
-// Touch swipe-left to reveal minimalist delete icon on timeline items
+// Touch swipe-left to reveal minimalist delete icon across Mirror tab (timeline, routine, weeklyDone)
 (() => {
-  const tlBody = document.getElementById('dual-timeline-body');
-  if (!tlBody) return;
+  const mirrorTab = document.getElementById('tab-mirror');
+  if (!mirrorTab) return;
   let startX = 0;
   let startY = 0;
   let activeWrap = null;
 
-  tlBody.addEventListener('touchstart', e => {
+  mirrorTab.addEventListener('touchstart', e => {
     const wrap = e.target.closest('.swipe-wrap');
     if (!wrap || e.touches.length !== 1) return;
     startX = e.touches[0].clientX;
@@ -1030,13 +1039,13 @@ LocalEngine.setSyncListener(status => {
     activeWrap = wrap;
   }, { passive: true });
 
-  tlBody.addEventListener('touchend', e => {
+  mirrorTab.addEventListener('touchend', e => {
     if (!activeWrap || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - startX;
     const dy = e.changedTouches[0].clientY - startY;
     if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.3) {
       if (dx < 0) {
-        tlBody.querySelectorAll('.swipe-wrap.swiped').forEach(w => {
+        mirrorTab.querySelectorAll('.swipe-wrap.swiped').forEach(w => {
           if (w !== activeWrap) w.classList.remove('swiped');
         });
         activeWrap.classList.add('swiped');
@@ -1049,7 +1058,7 @@ LocalEngine.setSyncListener(status => {
 
   document.addEventListener('touchstart', e => {
     if (!e.target.closest('.swipe-wrap')) {
-      tlBody.querySelectorAll('.swipe-wrap.swiped').forEach(w => w.classList.remove('swiped'));
+      mirrorTab.querySelectorAll('.swipe-wrap.swiped').forEach(w => w.classList.remove('swiped'));
     }
   }, { passive: true });
 })();

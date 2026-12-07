@@ -1005,11 +1005,23 @@ export const LocalEngine = {
   updateTimelineItem(collection, id, text) {
     const state = loadState();
     const trimmed = String(text || '').trim();
-    if (!trimmed || !Array.isArray(state[collection])) return { state };
+    if (!trimmed) return { state };
+    if (collection === 'routine_time') {
+      const r = (state.routine || []).find(x => x.id === id);
+      if (r) {
+        r.time_str = trimmed.slice(0, 5);
+        state.routine.sort((a, b) => a.time_str.localeCompare(b.time_str));
+        saveState(state);
+      }
+      return { state };
+    }
+    if (!Array.isArray(state[collection])) return { state };
     const item = state[collection].find(x => x.id === id);
     if (item) {
       if (collection === 'experiences') item.summary = trimmed;
       else if (collection === 'thoughts') item.text = trimmed;
+      else if (collection === 'routine') item.title = trimmed;
+      else if (collection === 'weeklyDone') item.text = trimmed;
       saveState(state);
     }
     return { state };

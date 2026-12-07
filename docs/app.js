@@ -146,6 +146,12 @@ function loadMoreTimeline() {
   renderMirror();
 }
 
+function collapseTimeline() {
+  timelineLimit = 10;
+  renderMirror();
+  document.querySelector('.dual-timeline-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 document.addEventListener('click', closeSessionMenu);
 
 function selectSession(id) {
@@ -174,10 +180,22 @@ function deleteCurrentSession() {
   toast('已删除对话');
 }
 
-// Chat Input (ignore IME composition Enter)
-document.getElementById('chat-input').addEventListener('keydown', e => {
+// Auto-growing Gemini/GPT-style Chat Input (ignore IME composition Enter)
+const chatInputEl = document.getElementById('chat-input');
+const chatSendBtnEl = document.getElementById('chat-send-btn');
+
+function syncComposerHeight() {
+  if (!chatInputEl) return;
+  chatInputEl.style.height = 'auto';
+  chatInputEl.style.height = Math.min(chatInputEl.scrollHeight, 132) + 'px';
+  chatSendBtnEl?.classList.toggle('ready', chatInputEl.value.trim().length > 0);
+}
+
+chatInputEl?.addEventListener('input', syncComposerHeight);
+chatInputEl?.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'Enter' && !e.shiftKey) {
+  const isDesktop = window.matchMedia('(hover: hover)').matches;
+  if (isDesktop && e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     sendChatMessage();
   }
@@ -190,6 +208,7 @@ async function sendChatMessage() {
   const content = input.value.trim();
   if (!content) return;
   input.value = '';
+  syncComposerHeight();
 
   const curSessionId = activeSessionId || appState.sessions[0]?.id;
   const existingMsgs = appState.chatMessages.filter(m => m.session_id === curSessionId);
@@ -210,7 +229,7 @@ async function sendChatMessage() {
   chatBox.scrollTop = chatBox.scrollHeight;
 
   btn.disabled = true;
-  btn.textContent = '…';
+  btn.classList.add('sending');
   let startedStreaming = false;
 
   try {
@@ -243,7 +262,8 @@ async function sendChatMessage() {
     aiBubble.textContent = '发送失败：' + err.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = '发送';
+    btn.classList.remove('sending');
+    syncComposerHeight();
     chatBox.scrollTop = chatBox.scrollHeight;
   }
 }
@@ -404,6 +424,90 @@ function getThoughtValence(t) {
   return 'neutral';
 }
 
+function getExpCategoryKey(cat) {
+  const s = String(cat || '');
+  if (/工作|学习|职业|项目|创作/.test(s)) return 'work';
+  if (/健康|运动|睡眠|身体/.test(s)) return 'health';
+  if (/饮食|吃|餐|美食/.test(s)) return 'food';
+  if (/关系|社交|朋友|家人|恋/.test(s)) return 'rel';
+  return 'life';
+}
+
+function getDayBucket(isoStr) {
+  if (!isoStr) return '更早';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '更早';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfItem = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round((startOfToday - startOfItem) / 86400000);
+  if (diffDays <= 0) return '今天';
+  if (diffDays === 1) return '昨天';
+  return '更早';
+}
+
+function formatBucketTime(isoStr, fallbackMeta, bucket) {
+  const full = fallbackMeta || formatLocalTime(isoStr);
+  if (bucket === '今天' || bucket === '昨天') {
+    const m = String(full).match(/(\d{2}:\d{2})$/);
+    if (m) return m[1];
+  }
+  return full;
+}
+
+const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+
+function startInlineEdit(el, collection, id) {
+  if (!el || el.dataset.editing) return;
+  const wrap = el.closest('.swipe-wrap');
+  if (wrap?.classList.contains('swiped')) {
+    wrap.classList.remove('swiped');
+    return;
+  }
+  el.dataset.editing = '1';
+  const orig = el.textContent;
+  const ta = document.createElement('textarea');
+  ta.className = 'inline-edit-input';
+  ta.value = orig;
+  ta.rows = 1;
+  el.textContent = '';
+  el.appendChild(ta);
+
+  const resize = () => {
+    ta.style.height = 'auto';
+    ta.style.height = ta.scrollHeight + 'px';
+  };
+  resize();
+  ta.addEventListener('input', resize);
+
+  let done = false;
+  const finish = save => {
+    if (done) return;
+    done = true;
+    const next = save && ta.value.trim() ? ta.value.trim() : orig;
+    el.textContent = next;
+    delete el.dataset.editing;
+    if (save && next !== orig) {
+      const res = LocalEngine.updateTimelineItem(collection, id, next);
+      appState = res.state;
+      toast('已保存');
+    }
+  };
+
+  ta.addEventListener('blur', () => finish(true));
+  ta.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      ta.blur();
+    } else if (e.key === 'Escape') {
+      finish(false);
+    }
+  });
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
 function toggleTimelineFocus(target) {
   timelineFocus = timelineFocus === target ? 'both' : target;
   timelineLimit = 10;
@@ -418,7 +522,9 @@ function renderMirror() {
       kind: 'experience',
       id: e.id,
       text: e.summary,
+      catKey: getExpCategoryKey(e.category),
       meta: e.occurred_at,
+      dayBucket: getDayBucket(e.created_at),
       monthKey: getItemMonthKey(e.created_at),
       sortKey: e.created_at || ''
     })),
@@ -428,6 +534,7 @@ function renderMirror() {
       text: t.text,
       valence: getThoughtValence(t),
       meta: formatLocalTime(t.created_at),
+      dayBucket: getDayBucket(t.created_at),
       monthKey: getItemMonthKey(t.created_at),
       sortKey: t.created_at || ''
     }))
@@ -475,31 +582,54 @@ function renderMirror() {
 
   body.classList.toggle('mode-single', timelineFocus !== 'both');
 
+  let lastBucket = '';
   body.innerHTML = visible.length
     ? visible
         .map(it => {
-          const delBtn = `<button class="link-btn dual-entry-del" onclick="deleteItem('${it.kind === 'experience' ? 'experiences' : 'thoughts'}','${it.id}')">删除</button>`;
-          const vClass = it.kind === 'thought' ? ` thought-${it.valence || 'neutral'}` : '';
+          const col = it.kind === 'experience' ? 'experiences' : 'thoughts';
+          const delBtn = `<button class="link-btn dual-entry-del" onclick="event.stopPropagation();deleteItem('${col}','${it.id}')">删除</button>`;
+          const swipeAction = `<div class="swipe-actions"><button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('${col}','${it.id}')">${TRASH_SVG}</button></div>`;
+          const timeStr = formatBucketTime(it.sortKey, it.meta, it.dayBucket);
+          const vClass = it.kind === 'thought' ? ` thought-${it.valence || 'neutral'}` : ` exp-${it.catKey || 'life'}`;
+          const dotCls = it.kind === 'experience' ? `exp exp-${it.catKey || 'life'}` : `thought thought-${it.valence || 'neutral'}`;
+          const textHtml = `<div class="dual-entry-text" onclick="startInlineEdit(this,'${col}','${it.id}')">${esc(it.text)}</div>`;
+
+          let breakHtml = '';
+          if (it.dayBucket !== lastBucket) {
+            lastBucket = it.dayBucket;
+            breakHtml = `<div class="timeline-day-break"><span>${it.dayBucket}</span></div>`;
+          }
+
+          let rowHtml = '';
           if (timelineFocus !== 'both') {
-            const dotCls = it.kind === 'experience' ? 'exp' : `thought thought-${it.valence || 'neutral'}`;
-            const metaHtml = `<span>${esc(it.meta)}</span>${delBtn}`;
-            const card = `<div class="dual-entry${vClass}"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
-            return `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell single">${card}</div></div>`;
+            const metaHtml = `<span>${esc(timeStr)}</span>${delBtn}`;
+            const card = `<div class="dual-entry${vClass}">${textHtml}<div class="dual-entry-meta">${metaHtml}</div></div>`;
+            rowHtml = `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell single">${card}</div></div>`;
+          } else {
+            const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(timeStr)}</span>` : `<span>${esc(timeStr)}</span>${delBtn}`;
+            const card = `<div class="dual-entry${vClass}">${textHtml}<div class="dual-entry-meta">${metaHtml}</div></div>`;
+            if (it.kind === 'experience') {
+              rowHtml = `<div class="dual-row"><div class="dual-cell left">${card}</div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right empty"></div></div>`;
+            } else {
+              rowHtml = `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right">${card}</div></div>`;
+            }
           }
-          const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(it.meta)}</span>` : `<span>${esc(it.meta)}</span>${delBtn}`;
-          const card = `<div class="dual-entry${vClass}"><div class="dual-entry-text">${esc(it.text)}</div><div class="dual-entry-meta">${metaHtml}</div></div>`;
-          if (it.kind === 'experience') {
-            return `<div class="dual-row"><div class="dual-cell left">${card}</div><div class="dual-axis-node"><span class="axis-dot exp"></span></div><div class="dual-cell right empty"></div></div>`;
-          }
-          return `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot thought thought-${it.valence || 'neutral'}"></span></div><div class="dual-cell right">${card}</div></div>`;
+          return `${breakHtml}<div class="swipe-wrap">${swipeAction}${rowHtml}</div>`;
         })
         .join('')
     : '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';
 
   if (moreWrap) {
-    if (remaining > 0) {
+    const isExpanded = timelineLimit > 10;
+    if (remaining > 0 && isExpanded) {
       moreWrap.classList.remove('hidden');
-      moreWrap.innerHTML = `<button class="link-btn" onclick="loadMoreTimeline()">查看更早（还有 ${remaining} 条）</button>`;
+      moreWrap.innerHTML = `<button class="link-btn" onclick="loadMoreTimeline()">查看更早</button><span class="more-sep"></span><button class="link-btn" onclick="collapseTimeline()">收起</button>`;
+    } else if (remaining > 0) {
+      moreWrap.classList.remove('hidden');
+      moreWrap.innerHTML = `<button class="link-btn" onclick="loadMoreTimeline()">查看更早</button>`;
+    } else if (isExpanded) {
+      moreWrap.classList.remove('hidden');
+      moreWrap.innerHTML = `<button class="link-btn" onclick="collapseTimeline()">收起</button>`;
     } else {
       moreWrap.classList.add('hidden');
       moreWrap.innerHTML = '';
@@ -848,6 +978,8 @@ Object.assign(window, {
   shiftTimelineYear,
   selectTimelineFilter,
   loadMoreTimeline,
+  collapseTimeline,
+  startInlineEdit,
   selectSession,
   createNewSession,
   deleteCurrentSession,
@@ -876,6 +1008,46 @@ LocalEngine.setSyncListener(status => {
   const el = document.getElementById('sync-status-label');
   if (el && status) el.textContent = status;
 });
+
+// Touch swipe-left to reveal minimalist delete icon on timeline items
+(() => {
+  const tlBody = document.getElementById('dual-timeline-body');
+  if (!tlBody) return;
+  let startX = 0;
+  let startY = 0;
+  let activeWrap = null;
+
+  tlBody.addEventListener('touchstart', e => {
+    const wrap = e.target.closest('.swipe-wrap');
+    if (!wrap || e.touches.length !== 1) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    activeWrap = wrap;
+  }, { passive: true });
+
+  tlBody.addEventListener('touchend', e => {
+    if (!activeWrap || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - startX;
+    const dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      if (dx < 0) {
+        tlBody.querySelectorAll('.swipe-wrap.swiped').forEach(w => {
+          if (w !== activeWrap) w.classList.remove('swiped');
+        });
+        activeWrap.classList.add('swiped');
+      } else {
+        activeWrap.classList.remove('swiped');
+      }
+    }
+    activeWrap = null;
+  }, { passive: true });
+
+  document.addEventListener('touchstart', e => {
+    if (!e.target.closest('.swipe-wrap')) {
+      tlBody.querySelectorAll('.swipe-wrap.swiped').forEach(w => w.classList.remove('swiped'));
+    }
+  }, { passive: true });
+})();
 
 renderAll();
 

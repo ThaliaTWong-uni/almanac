@@ -633,7 +633,7 @@ export const LocalEngine = {
           minute: '2-digit'
         });
 
-        const systemPrompt = `你是 Meridian，用户长期信任的个人对话伙伴。你了解用户的经历、思绪、目标与在意的事。
+        const systemPrompt = `你是 Almanac，用户长期信任的个人对话伙伴。你了解用户的经历、思绪、目标与在意的事。
 请按以下严格格式输出（不要使用 Markdown 代码块包裹整个输出）：
 
 【第一部分：如何与用户对话（最重要，完全独立于第二部分的客观记录规则）】
@@ -997,6 +997,19 @@ export const LocalEngine = {
     const state = loadState();
     if (Array.isArray(state[collection])) {
       state[collection] = state[collection].filter(x => x.id !== id);
+      saveState(state);
+    }
+    return { state };
+  },
+
+  updateTimelineItem(collection, id, text) {
+    const state = loadState();
+    const trimmed = String(text || '').trim();
+    if (!trimmed || !Array.isArray(state[collection])) return { state };
+    const item = state[collection].find(x => x.id === id);
+    if (item) {
+      if (collection === 'experiences') item.summary = trimmed;
+      else if (collection === 'thoughts') item.text = trimmed;
       saveState(state);
     }
     return { state };

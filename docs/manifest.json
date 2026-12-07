@@ -1,7 +1,7 @@
 {
-  "name": "Meridian",
-  "short_name": "Meridian",
-  "description": "个人认知与生活建模",
+  "name": "Almanac",
+  "short_name": "Almanac",
+  "description": "个人历书与认知演化",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

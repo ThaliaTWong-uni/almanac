@@ -605,21 +605,21 @@ function renderMirror() {
             breakHtml = `<div class="timeline-day-break"><span>${it.dayBucket}</span></div>`;
           }
 
+          const swipeCard = `<div class="swipe-wrap${vClass}">${swipeAction}<div class="dual-entry">${textHtml}<div class="dual-entry-meta">${
+            timelineFocus !== 'both' || it.kind === 'thought'
+              ? `<span>${esc(timeStr)}</span>${delBtn}`
+              : `${delBtn}<span>${esc(timeStr)}</span>`
+          }</div></div></div>`;
+
           let rowHtml = '';
           if (timelineFocus !== 'both') {
-            const metaHtml = `<span>${esc(timeStr)}</span>${delBtn}`;
-            const card = `<div class="dual-entry${vClass}">${textHtml}<div class="dual-entry-meta">${metaHtml}</div></div>`;
-            rowHtml = `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell single">${card}</div></div>`;
+            rowHtml = `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell single">${swipeCard}</div></div>`;
+          } else if (it.kind === 'experience') {
+            rowHtml = `<div class="dual-row"><div class="dual-cell left">${swipeCard}</div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right empty"></div></div>`;
           } else {
-            const metaHtml = it.kind === 'experience' ? `${delBtn}<span>${esc(timeStr)}</span>` : `<span>${esc(timeStr)}</span>${delBtn}`;
-            const card = `<div class="dual-entry${vClass}">${textHtml}<div class="dual-entry-meta">${metaHtml}</div></div>`;
-            if (it.kind === 'experience') {
-              rowHtml = `<div class="dual-row"><div class="dual-cell left">${card}</div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right empty"></div></div>`;
-            } else {
-              rowHtml = `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right">${card}</div></div>`;
-            }
+            rowHtml = `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right">${swipeCard}</div></div>`;
           }
-          return `${breakHtml}<div class="swipe-wrap">${swipeAction}${rowHtml}</div>`;
+          return `${breakHtml}${rowHtml}`;
         })
         .join('')
     : '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';

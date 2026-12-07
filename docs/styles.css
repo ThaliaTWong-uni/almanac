@@ -516,6 +516,7 @@ body {
   position: relative;
   overflow: hidden;
   border-radius: 8px;
+  width: 100%;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -523,7 +524,7 @@ body {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 4px;
+  right: 2px;
   display: flex;
   align-items: center;
   opacity: 0;
@@ -554,14 +555,15 @@ body {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
 }
 
-.swipe-wrap .dual-row {
+.swipe-wrap .dual-entry {
   position: relative;
   z-index: 1;
+  width: 100%;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.swipe-wrap.swiped .dual-row {
-  transform: translateX(-46px);
+.swipe-wrap.swiped .dual-entry {
+  transform: translateX(-44px);
 }
 
 .dual-col-head {
@@ -667,47 +669,50 @@ body {
   padding: 2px 0;
 }
 
-.dual-cell.left .dual-entry.exp-work,
-.dual-cell.left .dual-entry.exp-life,
-.dual-cell.left .dual-entry.exp-health,
-.dual-cell.left .dual-entry.exp-food,
-.dual-cell.left .dual-entry.exp-rel {
+.dual-cell.left .swipe-wrap.exp-work,
+.dual-cell.left .swipe-wrap.exp-life,
+.dual-cell.left .swipe-wrap.exp-health,
+.dual-cell.left .swipe-wrap.exp-food,
+.dual-cell.left .swipe-wrap.exp-rel {
   padding-right: 9px;
   border-right: 2px solid transparent;
+  border-radius: 0;
 }
-.dual-cell.left .dual-entry.exp-work { border-right-color: color-mix(in srgb, var(--exp-work) 60%, transparent); }
-.dual-cell.left .dual-entry.exp-life { border-right-color: color-mix(in srgb, var(--exp-life) 60%, transparent); }
-.dual-cell.left .dual-entry.exp-health { border-right-color: color-mix(in srgb, var(--exp-health) 60%, transparent); }
-.dual-cell.left .dual-entry.exp-food { border-right-color: color-mix(in srgb, var(--exp-food) 65%, transparent); }
-.dual-cell.left .dual-entry.exp-rel { border-right-color: color-mix(in srgb, var(--exp-rel) 60%, transparent); }
+.dual-cell.left .swipe-wrap.exp-work { border-right-color: color-mix(in srgb, var(--exp-work) 60%, transparent); }
+.dual-cell.left .swipe-wrap.exp-life { border-right-color: color-mix(in srgb, var(--exp-life) 60%, transparent); }
+.dual-cell.left .swipe-wrap.exp-health { border-right-color: color-mix(in srgb, var(--exp-health) 60%, transparent); }
+.dual-cell.left .swipe-wrap.exp-food { border-right-color: color-mix(in srgb, var(--exp-food) 65%, transparent); }
+.dual-cell.left .swipe-wrap.exp-rel { border-right-color: color-mix(in srgb, var(--exp-rel) 60%, transparent); }
 
-.dual-cell.single .dual-entry.exp-work,
-.dual-cell.single .dual-entry.exp-life,
-.dual-cell.single .dual-entry.exp-health,
-.dual-cell.single .dual-entry.exp-food,
-.dual-cell.single .dual-entry.exp-rel {
+.dual-cell.single .swipe-wrap.exp-work,
+.dual-cell.single .swipe-wrap.exp-life,
+.dual-cell.single .swipe-wrap.exp-health,
+.dual-cell.single .swipe-wrap.exp-food,
+.dual-cell.single .swipe-wrap.exp-rel {
   padding-left: 9px;
   border-left: 2px solid transparent;
+  border-radius: 0;
 }
-.dual-cell.single .dual-entry.exp-work { border-left-color: color-mix(in srgb, var(--exp-work) 60%, transparent); }
-.dual-cell.single .dual-entry.exp-life { border-left-color: color-mix(in srgb, var(--exp-life) 60%, transparent); }
-.dual-cell.single .dual-entry.exp-health { border-left-color: color-mix(in srgb, var(--exp-health) 60%, transparent); }
-.dual-cell.single .dual-entry.exp-food { border-left-color: color-mix(in srgb, var(--exp-food) 65%, transparent); }
-.dual-cell.single .dual-entry.exp-rel { border-left-color: color-mix(in srgb, var(--exp-rel) 60%, transparent); }
+.dual-cell.single .swipe-wrap.exp-work { border-left-color: color-mix(in srgb, var(--exp-work) 60%, transparent); }
+.dual-cell.single .swipe-wrap.exp-life { border-left-color: color-mix(in srgb, var(--exp-life) 60%, transparent); }
+.dual-cell.single .swipe-wrap.exp-health { border-left-color: color-mix(in srgb, var(--exp-health) 60%, transparent); }
+.dual-cell.single .swipe-wrap.exp-food { border-left-color: color-mix(in srgb, var(--exp-food) 65%, transparent); }
+.dual-cell.single .swipe-wrap.exp-rel { border-left-color: color-mix(in srgb, var(--exp-rel) 60%, transparent); }
 
-.dual-entry.thought-positive,
-.dual-entry.thought-neutral,
-.dual-entry.thought-negative {
+.swipe-wrap.thought-positive,
+.swipe-wrap.thought-neutral,
+.swipe-wrap.thought-negative {
   padding-left: 9px;
   border-left: 2px solid transparent;
+  border-radius: 0;
 }
-.dual-entry.thought-positive {
+.swipe-wrap.thought-positive {
   border-left-color: color-mix(in srgb, var(--thought-pos) 65%, transparent);
 }
-.dual-entry.thought-neutral {
+.swipe-wrap.thought-neutral {
   border-left-color: color-mix(in srgb, var(--thought-neu) 45%, transparent);
 }
-.dual-entry.thought-negative {
+.swipe-wrap.thought-negative {
   border-left-color: color-mix(in srgb, var(--thought-neg) 60%, transparent);
 }
 

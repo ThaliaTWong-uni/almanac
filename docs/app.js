@@ -458,54 +458,59 @@ function formatBucketTime(isoStr, fallbackMeta, bucket) {
 const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
 function startInlineEdit(el, collection, id) {
-  if (!el || el.dataset.editing) return;
+  if (!el || el.isContentEditable) return;
   const wrap = el.closest('.swipe-wrap');
   if (wrap?.classList.contains('swiped')) {
     wrap.classList.remove('swiped');
     return;
   }
-  el.dataset.editing = '1';
   const orig = el.textContent;
-  const ta = document.createElement('textarea');
-  ta.className = 'inline-edit-input';
-  ta.value = orig;
-  ta.rows = 1;
-  el.textContent = '';
-  el.appendChild(ta);
+  el.contentEditable = 'true';
+  el.spellcheck = false;
+  el.focus();
 
-  const resize = () => {
-    ta.style.height = 'auto';
-    ta.style.height = ta.scrollHeight + 'px';
-  };
-  resize();
-  ta.addEventListener('input', resize);
+  // Place caret at end without shifting layout
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } catch {}
 
   let done = false;
   const finish = save => {
     if (done) return;
     done = true;
-    const next = save && ta.value.trim() ? ta.value.trim() : orig;
-    el.textContent = next;
-    delete el.dataset.editing;
-    if (save && next !== orig) {
-      const res = LocalEngine.updateTimelineItem(collection, id, next);
+    el.contentEditable = 'false';
+    el.removeAttribute('contenteditable');
+    el.removeEventListener('blur', onBlur);
+    el.removeEventListener('keydown', onKeyDown);
+    const next = save ? el.textContent.replace(/\s+/g, ' ').trim() : orig;
+    const finalText = next || orig;
+    el.textContent = finalText;
+    if (save && finalText !== orig) {
+      const res = LocalEngine.updateTimelineItem(collection, id, finalText);
       appState = res.state;
       toast('已保存');
     }
   };
 
-  ta.addEventListener('blur', () => finish(true));
-  ta.addEventListener('keydown', e => {
+  const onBlur = () => finish(true);
+  const onKeyDown = e => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      ta.blur();
+      el.blur();
     } else if (e.key === 'Escape') {
+      e.preventDefault();
       finish(false);
     }
-  });
-  ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+
+  el.addEventListener('blur', onBlur);
+  el.addEventListener('keydown', onKeyDown);
 }
 
 function toggleTimelineFocus(target) {

@@ -516,6 +516,7 @@ body {
   position: relative;
   overflow: hidden;
   border-radius: 8px;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .swipe-actions {
@@ -715,25 +716,16 @@ body {
   line-height: 1.6;
   word-break: break-word;
   cursor: text;
-  border-radius: 5px;
-}
-
-.inline-edit-input {
-  width: 100%;
-  border: none;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13.5px;
-  line-height: 1.6;
-  border-radius: 6px;
-  padding: 2px 6px;
-  resize: none;
   outline: none;
-  overflow: hidden;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.dual-cell.left .inline-edit-input { text-align: right; }
+.dual-entry-text[contenteditable="true"] {
+  outline: none;
+  background: transparent;
+  caret-color: var(--accent);
+}
 
 .dual-cell.left .dual-entry-text { text-align: right; }
 .dual-cell.right .dual-entry-text { text-align: left; }

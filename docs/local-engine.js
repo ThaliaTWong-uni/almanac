@@ -278,7 +278,22 @@ async function pullOrSyncWithGist() {
     local.beliefs.length > 0 ||
     local.goals.length > 0;
   const localTime = local.meta?.updatedAt || '';
+  const lastSyncTime = local.meta?.lastSyncAt || '';
   const remoteTime = remoteState?.meta?.updatedAt || '';
+  const hasUnsyncedLocal = localHasData && localTime && (!lastSyncTime || localTime > lastSyncTime);
+
+  const mergeById = (remoteArr = [], localArr = []) => {
+    const map = new Map();
+    for (const item of remoteArr) {
+      if (item?.id) map.set(item.id, item);
+    }
+    for (const item of localArr) {
+      if (item?.id && !map.has(item.id) && (!lastSyncTime || (item.created_at || '') > lastSyncTime)) {
+        map.set(item.id, item);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  };
 
   if (remoteState && (!localHasData || remoteTime > localTime)) {
     const merged = {
@@ -293,11 +308,20 @@ async function pullOrSyncWithGist() {
         gistId
       }
     };
+    if (hasUnsyncedLocal) {
+      merged.experiences = mergeById(remoteState.experiences, local.experiences);
+      merged.thoughts = mergeById(remoteState.thoughts, local.thoughts);
+      merged.habits = mergeById(remoteState.habits, local.habits);
+      merged.principles = mergeById(remoteState.principles, local.principles);
+      merged.goals = mergeById(remoteState.goals, local.goals);
+      merged.beliefs = mergeById(remoteState.beliefs, local.beliefs);
+      merged.chatMessages = mergeById(remoteState.chatMessages, local.chatMessages).reverse();
+    }
     if (!Array.isArray(merged.sessions) || merged.sessions.length === 0) {
       merged.sessions = createEmptyState().sessions;
     }
-    saveState(merged, { skipSync: true });
-    onSyncStatusChange('已从云端拉取');
+    saveState(merged, { skipSync: !hasUnsyncedLocal });
+    onSyncStatusChange(hasUnsyncedLocal ? '已合并同步' : '已从云端拉取');
     return { synced: true, direction: 'pull', state: merged };
   }
 

@@ -542,19 +542,19 @@ body {
 .swipe-del-icon {
   width: 34px;
   height: 34px;
-  border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border: none;
+  background: transparent;
   color: var(--danger);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease;
+  opacity: 0.82;
+  transition: opacity 0.15s ease;
 }
 
 .swipe-del-icon:hover {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  opacity: 1;
 }
 
 .swipe-wrap .dual-entry,

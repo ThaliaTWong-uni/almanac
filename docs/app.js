@@ -624,17 +624,16 @@ function renderMirror() {
         .join('')
     : '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';
 
+  const collapseFab = document.getElementById('timeline-collapse-fab');
+  const isExpanded = timelineLimit > 10;
+  if (collapseFab) {
+    collapseFab.classList.toggle('hidden', !isExpanded);
+  }
+
   if (moreWrap) {
-    const isExpanded = timelineLimit > 10;
-    if (remaining > 0 && isExpanded) {
-      moreWrap.classList.remove('hidden');
-      moreWrap.innerHTML = `<button class="link-btn" onclick="loadMoreTimeline()">查看更早</button><span class="more-sep"></span><button class="link-btn" onclick="collapseTimeline()">收起</button>`;
-    } else if (remaining > 0) {
+    if (remaining > 0) {
       moreWrap.classList.remove('hidden');
       moreWrap.innerHTML = `<button class="link-btn" onclick="loadMoreTimeline()">查看更早</button>`;
-    } else if (isExpanded) {
-      moreWrap.classList.remove('hidden');
-      moreWrap.innerHTML = `<button class="link-btn" onclick="collapseTimeline()">收起</button>`;
     } else {
       moreWrap.classList.add('hidden');
       moreWrap.innerHTML = '';

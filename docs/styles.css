@@ -403,6 +403,12 @@ body {
   padding-bottom: 12px;
 }
 
+.cycle-first-section {
+  max-width: 660px;
+  width: 100%;
+  margin: 0 auto;
+}
+
 .mirror-rhythm-section {
   position: relative;
   max-width: 660px;

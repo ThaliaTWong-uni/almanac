@@ -1067,15 +1067,15 @@ LocalEngine.setSyncListener(status => {
   if (el && status) el.textContent = status;
 });
 
-// Touch swipe-left to reveal minimalist delete icon across Mirror tab (timeline, routine, weeklyDone)
+// Touch swipe-left to reveal minimalist delete icon across Mirror & Cycle tabs
 (() => {
-  const mirrorTab = document.getElementById('tab-mirror');
-  if (!mirrorTab) return;
+  const swipeRoot = document.querySelector('main.container');
+  if (!swipeRoot) return;
   let startX = 0;
   let startY = 0;
   let activeWrap = null;
 
-  mirrorTab.addEventListener('touchstart', e => {
+  swipeRoot.addEventListener('touchstart', e => {
     const wrap = e.target.closest('.swipe-wrap');
     if (!wrap || e.touches.length !== 1) return;
     startX = e.touches[0].clientX;
@@ -1083,13 +1083,13 @@ LocalEngine.setSyncListener(status => {
     activeWrap = wrap;
   }, { passive: true });
 
-  mirrorTab.addEventListener('touchend', e => {
+  swipeRoot.addEventListener('touchend', e => {
     if (!activeWrap || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - startX;
     const dy = e.changedTouches[0].clientY - startY;
     if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.3) {
       if (dx < 0) {
-        mirrorTab.querySelectorAll('.swipe-wrap.swiped').forEach(w => {
+        swipeRoot.querySelectorAll('.swipe-wrap.swiped').forEach(w => {
           if (w !== activeWrap) w.classList.remove('swiped');
         });
         activeWrap.classList.add('swiped');
@@ -1102,7 +1102,7 @@ LocalEngine.setSyncListener(status => {
 
   document.addEventListener('touchstart', e => {
     if (!e.target.closest('.swipe-wrap')) {
-      mirrorTab.querySelectorAll('.swipe-wrap.swiped').forEach(w => w.classList.remove('swiped'));
+      swipeRoot.querySelectorAll('.swipe-wrap.swiped').forEach(w => w.classList.remove('swiped'));
     }
   }, { passive: true });
 })();

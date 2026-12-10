@@ -666,27 +666,65 @@ function renderMirror() {
   const doneEl = document.getElementById('dash-weekly-done');
   if (doneEl) {
     const dones = appState.weeklyDone || [];
-    doneEl.innerHTML = dones.length
-      ? dones
-          .map(
-            d => `
-        <div class="swipe-wrap">
-          <div class="swipe-actions">
-            <button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('weeklyDone','${d.id}')">${TRASH_SVG}</button>
-          </div>
-          <div class="routine-item">
-            <div class="routine-left">
-              <span class="done-cat ${d.category === '创作' || d.category === '工作' ? 'highlight' : ''}">${esc(d.category || '生活')}</span>
+    if (!dones.length) {
+      doneEl.innerHTML = '<div class="muted text-xs">本周推进的具体事项会自动沉淀在这里。</div>';
+    } else {
+      const catColorKey = cat => {
+        const s = String(cat || '生活');
+        if (/工作/.test(s)) return 'work';
+        if (/创作/.test(s)) return 'create';
+        if (/认知|思考|学习/.test(s)) return 'mind';
+        if (/健康|运动/.test(s)) return 'health';
+        if (/关系|社交/.test(s)) return 'rel';
+        return 'life';
+      };
+
+      const groupMap = new Map();
+      for (const d of dones) {
+        const label = String(d.category || '生活').trim() || '生活';
+        if (!groupMap.has(label)) {
+          groupMap.set(label, { label, key: catColorKey(label), items: [] });
+        }
+        groupMap.get(label).items.push(d);
+      }
+      const groups = Array.from(groupMap.values()).sort((a, b) => b.items.length - a.items.length);
+
+      const propBar = `<div class="done-prop-bar">${groups
+        .map(g => `<div class="done-prop-seg done-bg-${g.key}" style="flex:${g.items.length};"></div>`)
+        .join('')}</div>`;
+
+      const groupsHtml = groups
+        .map(g => {
+          const beads = g.items.map(() => `<span class="done-bead done-bg-${g.key}"></span>`).join('');
+          const rows = g.items
+            .map(
+              d => `
+          <div class="swipe-wrap">
+            <div class="swipe-actions">
+              <button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('weeklyDone','${d.id}')">${TRASH_SVG}</button>
+            </div>
+            <div class="routine-item done-group-row">
               <span class="routine-title" onclick="startInlineEdit(this,'weeklyDone','${d.id}')">${esc(d.text)}</span>
+              <div class="routine-actions">
+                <button class="link-btn danger-text" onclick="deleteItem('weeklyDone','${d.id}')">删除</button>
+              </div>
             </div>
-            <div class="routine-actions">
-              <button class="link-btn danger-text" onclick="deleteItem('weeklyDone','${d.id}')">删除</button>
-            </div>
+          </div>`
+            )
+            .join('');
+          return `
+        <div class="done-domain-block">
+          <div class="done-domain-head">
+            <span class="done-domain-label"><span class="done-domain-dot done-bg-${g.key}"></span>${esc(g.label)}</span>
+            <span class="done-beads">${beads}</span>
           </div>
-        </div>`
-          )
-          .join('')
-      : '<div class="muted text-xs">本周推进的具体事项会自动沉淀在这里。</div>';
+          <div class="done-domain-items done-border-${g.key}">${rows}</div>
+        </div>`;
+        })
+        .join('');
+
+      doneEl.innerHTML = `${propBar}<div class="done-domain-groups">${groupsHtml}</div>`;
+    }
   }
 }
 

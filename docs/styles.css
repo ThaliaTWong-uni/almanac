@@ -314,6 +314,86 @@ body {
 .routine-item:hover .routine-actions { opacity: 1; }
 @media (hover: none) { .routine-actions { display: none; } }
 
+/* Weekly Done: Stacked Proportion Bar + Domain Groups with Dot Beads */
+.done-prop-bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+  margin-bottom: 16px;
+  background: var(--line);
+}
+.done-prop-seg {
+  height: 100%;
+  border-radius: 999px;
+}
+.done-domain-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.done-domain-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.done-domain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.done-domain-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.done-domain-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.done-beads {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.done-bead {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+}
+.done-domain-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 14px;
+  border-left: 1.5px solid var(--line);
+  margin-left: 3px;
+}
+.done-group-row {
+  padding: 2px 0;
+}
+
+.done-bg-work { background: var(--exp-work); }
+.done-bg-create { background: var(--thought-pos); }
+.done-bg-mind { background: var(--exp-food); }
+.done-bg-health { background: var(--exp-health); }
+.done-bg-life { background: var(--exp-life); }
+.done-bg-rel { background: var(--exp-rel); }
+
+.done-border-work { border-left-color: color-mix(in srgb, var(--exp-work) 42%, transparent); }
+.done-border-create { border-left-color: color-mix(in srgb, var(--thought-pos) 42%, transparent); }
+.done-border-mind { border-left-color: color-mix(in srgb, var(--exp-food) 45%, transparent); }
+.done-border-health { border-left-color: color-mix(in srgb, var(--exp-health) 42%, transparent); }
+.done-border-life { border-left-color: color-mix(in srgb, var(--exp-life) 42%, transparent); }
+.done-border-rel { border-left-color: color-mix(in srgb, var(--exp-rel) 42%, transparent); }
+
 /* Mini Tabs */
 .mini-tabs { display: flex; align-items: center; gap: 10px; }
 .tab-sep { color: var(--line-strong); font-size: 13px; user-select: none; }

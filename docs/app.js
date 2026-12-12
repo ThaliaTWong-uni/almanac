@@ -477,21 +477,21 @@ const expandedThreads = new Set();
 
 function toggleThread(id) {
   const panel = document.querySelector(`[data-thread-panel="${id}"]`);
-  const label = document.querySelector(`[data-thread-label="${id}"]`);
   const icon = document.querySelector(`[data-thread-icon="${id}"]`);
   const willOpen = !expandedThreads.has(id);
   if (willOpen) expandedThreads.add(id);
   else expandedThreads.delete(id);
   if (panel) panel.classList.toggle('open', willOpen);
   if (icon) icon.classList.toggle('open', willOpen);
-  if (label) {
-    const count = label.getAttribute('data-count') || '';
-    label.textContent = willOpen ? '收起细节' : `${count} 条细节`;
-  }
 }
 
 function startDetailEdit(el, collection, parentId, detailId) {
   if (!el || el.isContentEditable) return;
+  const wrap = el.closest('.swipe-wrap');
+  if (wrap?.classList.contains('swiped')) {
+    wrap.classList.remove('swiped');
+    return;
+  }
   const orig = el.textContent;
   el.contentEditable = 'true';
   el.spellcheck = false;
@@ -708,13 +708,11 @@ function renderMirror() {
           if (isThread) {
             const arcDotsHtml =
               it.kind === 'thought'
-                ? `<span class="thread-arc-dots">${it.details
+                ? `<span class="thread-arc-dots" onclick="event.stopPropagation();toggleThread('${it.id}')">${it.details
                     .map(d => `<span class="arc-dot thought-${getThoughtValence(d)}"></span>`)
                     .join('')}</span>`
                 : '';
-            const toggleBtn = `<button type="button" class="link-btn thread-toggle" onclick="event.stopPropagation();toggleThread('${it.id}')"><span data-thread-label="${it.id}" data-count="${it.details.length}">${
-              isThreadOpen ? '收起细节' : `${it.details.length} 条细节`
-            }</span><span data-thread-icon="${it.id}" class="thread-chevron-wrap${isThreadOpen ? ' open' : ''}">${CHEVRON_SVG}</span></button>`;
+            const toggleBtn = `<button type="button" class="link-btn thread-toggle" aria-label="展开或收起细节" onclick="event.stopPropagation();toggleThread('${it.id}')"><span data-thread-icon="${it.id}" class="thread-chevron-wrap${isThreadOpen ? ' open' : ''}">${CHEVRON_SVG}</span></button>`;
             threadMetaExtra = `${arcDotsHtml}${toggleBtn}`;
 
             const detailRows = it.details
@@ -725,11 +723,12 @@ function renderMirror() {
                     ? `exp-${getExpCategoryKey(d.category)}`
                     : `thought-${getThoughtValence(d)}`;
                 const dTime = extractHHMM(d.created_at, d.occurred_at);
-                return `<div class="thread-detail-row"><span class="thread-detail-dot ${dDotCls}"></span><div class="thread-detail-body"><div class="thread-detail-text" onclick="event.stopPropagation();startDetailEdit(this,'${col}','${it.id}','${d.id}')">${esc(
+                const dSwipeAction = `<div class="swipe-actions"><button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">${TRASH_SVG}</button></div>`;
+                return `<div class="swipe-wrap thread-detail-swipe">${dSwipeAction}<div class="thread-detail-row"><span class="thread-detail-dot ${dDotCls}"></span><div class="thread-detail-body"><div class="thread-detail-text" onclick="event.stopPropagation();startDetailEdit(this,'${col}','${it.id}','${d.id}')">${esc(
                   dText
                 )}</div><div class="thread-detail-meta"><span>${esc(
                   dTime
-                )}</span><button type="button" class="link-btn thread-detail-del" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">删除</button></div></div></div>`;
+                )}</span><button type="button" class="link-btn thread-detail-del" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">删除</button></div></div></div></div>`;
               })
               .join('');
 

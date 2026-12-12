@@ -649,7 +649,7 @@ body {
   transition: opacity 0.18s ease;
 }
 
-.swipe-wrap.swiped .swipe-actions {
+.swipe-wrap.swiped > .swipe-actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -672,16 +672,18 @@ body {
   opacity: 1;
 }
 
-.swipe-wrap .dual-entry,
-.swipe-wrap .routine-item {
+.swipe-wrap > .dual-entry,
+.swipe-wrap > .routine-item,
+.swipe-wrap > .thread-detail-row {
   position: relative;
   z-index: 1;
   width: 100%;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.swipe-wrap.swiped .dual-entry,
-.swipe-wrap.swiped .routine-item {
+.swipe-wrap.swiped > .dual-entry,
+.swipe-wrap.swiped > .routine-item,
+.swipe-wrap.swiped > .thread-detail-row {
   transform: translateX(-44px);
 }
 
@@ -782,6 +784,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 3.5px;
+  cursor: pointer;
 }
 
 .arc-dot {
@@ -797,10 +800,10 @@ body {
 .thread-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  font-size: 11px;
+  justify-content: center;
   color: var(--muted);
-  padding: 0;
+  padding: 2px 4px;
+  margin: -2px -2px;
   transition: color 0.15s ease;
 }
 .thread-toggle:hover {
@@ -920,9 +923,13 @@ body {
 .thread-detail-del:hover {
   color: var(--danger);
 }
+.thread-detail-swipe {
+  border-radius: 4px;
+}
+
 @media (hover: none) {
   .thread-detail-del {
-    opacity: 0.65;
+    display: none;
   }
 }
 

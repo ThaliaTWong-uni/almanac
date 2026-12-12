@@ -1,9 +1,0 @@
-{
-  "name": "mirror-os",
-  "version": "1.0.0",
-  "description": "MirrorOS - Personal Cognitive & Life Modeling Web Application",
-  "type": "module",
-  "scripts": {
-    "start": "node server.js"
-  }
-}

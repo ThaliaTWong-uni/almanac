@@ -1,48 +1,16 @@
 import { LocalEngine } from './local-engine.js';
 
 let appState = LocalEngine.getState();
-let currentTab = 'mirror';
-let activeSessionId = appState.sessions?.[0]?.id || null;
 let modelTab = 'habits';
 let timelineFilter = null; // null = recent, or 'YYYY-MM'
 let timelinePickerYear = new Date().getFullYear();
 let timelineLimit = 10;
 let timelineFocus = 'both'; // 'both' | 'experience' | 'thought'
 
-const changeTypeMap = {
-  created: '初次确立',
-  refined: '方向深化',
-  pivoted: '战略转向',
-  achieved: '阶段达成',
-  abandoned: '主动放下'
-};
+const expandedThreads = new Set();
 
-const propLabel = {
-  experience: '经历',
-  thought: '思绪',
-  routine: '日常节律',
-  belief_revision: '信念更新',
-  new_belief: '新信念',
-  goal_revision: '目标演变',
-  new_goal: '新目标',
-  principle: '原则',
-  habit: '习惯'
-};
-
-const THINKING_HTML = `
-  <span class="thinking-logo" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none">
-      <circle cx="12" cy="12" r="9" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="14 8" stroke-linecap="round" />
-      <circle class="core" cx="12" cy="12" r="3.2" fill="var(--accent)" />
-    </svg>
-  </span>
-  <span>思考中…</span>
-`;
-
-function getGreetingText() {
-  const h = new Date().getHours();
-  return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
-}
+const CHEVRON_SVG = `<svg class="thread-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>`;
+const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
 function formatLocalTime(isoStr) {
   const d = new Date(isoStr);
@@ -88,7 +56,6 @@ document.querySelectorAll('.nav-link').forEach(btn => {
 });
 
 function switchTab(tab) {
-  currentTab = tab;
   document.querySelectorAll('.nav-link').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
   if (tab === 'explore') renderModelList();
@@ -102,19 +69,8 @@ function setModelTab(tab) {
   renderModelList();
 }
 
-// Custom Session Dropdown
-function toggleSessionMenu(e) {
-  e.stopPropagation();
-  const menu = document.getElementById('session-menu');
-  const trigger = document.getElementById('session-trigger');
-  const isHidden = menu.classList.contains('hidden');
-  menu.classList.toggle('hidden', !isHidden);
-  trigger.classList.toggle('open', isHidden);
-}
-
-function closeSessionMenu() {
-  document.getElementById('session-menu')?.classList.add('hidden');
-  document.getElementById('session-trigger')?.classList.remove('open');
+// Timeline Month Picker & Controls
+function closeTimelineFilter() {
   document.getElementById('timeline-filter-menu')?.classList.add('hidden');
   document.getElementById('timeline-filter-trigger')?.classList.remove('open');
 }
@@ -124,7 +80,7 @@ function toggleTimelineFilter(e) {
   const menu = document.getElementById('timeline-filter-menu');
   const trigger = document.getElementById('timeline-filter-trigger');
   const isHidden = menu.classList.contains('hidden');
-  closeSessionMenu();
+  closeTimelineFilter();
   menu.classList.toggle('hidden', !isHidden);
   trigger.classList.toggle('open', isHidden);
 }
@@ -137,7 +93,7 @@ function shiftTimelineYear(delta) {
 function selectTimelineFilter(val) {
   timelineFilter = timelineFilter === val ? null : val;
   timelineLimit = 10;
-  closeSessionMenu();
+  closeTimelineFilter();
   renderMirror();
 }
 
@@ -152,259 +108,19 @@ function collapseTimeline() {
   document.querySelector('.dual-timeline-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-document.addEventListener('click', closeSessionMenu);
-
-function selectSession(id) {
-  activeSessionId = id;
-  closeSessionMenu();
-  renderChat();
-}
-
-function createNewSession() {
-  const data = LocalEngine.createSession('新对话');
-  appState = data.state;
-  activeSessionId = data.id;
-  closeSessionMenu();
-  renderAll();
-  document.getElementById('chat-input')?.focus();
-}
-
-function deleteCurrentSession() {
-  if (!activeSessionId) return;
-  if (!confirm('删除当前对话？（已采纳的个人模型数据不会丢失）')) return;
-  const data = LocalEngine.deleteSession(activeSessionId);
-  appState = data.state;
-  activeSessionId = appState.sessions?.[0]?.id || null;
-  closeSessionMenu();
-  renderAll();
-  toast('已删除对话');
-}
-
-// Auto-growing Gemini/GPT-style Chat Input (ignore IME composition Enter)
-const chatInputEl = document.getElementById('chat-input');
-const chatSendBtnEl = document.getElementById('chat-send-btn');
-
-function syncComposerHeight() {
-  if (!chatInputEl) return;
-  chatInputEl.style.height = 'auto';
-  chatInputEl.style.height = Math.min(chatInputEl.scrollHeight, 132) + 'px';
-  chatSendBtnEl?.classList.toggle('ready', chatInputEl.value.trim().length > 0);
-}
-
-chatInputEl?.addEventListener('input', syncComposerHeight);
-chatInputEl?.addEventListener('keydown', e => {
-  if (e.isComposing || e.keyCode === 229) return;
-  const isDesktop = window.matchMedia('(hover: hover)').matches;
-  if (isDesktop && e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    sendChatMessage();
-  }
-});
-
-async function sendChatMessage() {
-  const input = document.getElementById('chat-input');
-  const btn = document.getElementById('chat-send-btn');
-  const chatBox = document.getElementById('chat-messages');
-  const content = input.value.trim();
-  if (!content) return;
-  input.value = '';
-  syncComposerHeight();
-
-  const curSessionId = activeSessionId || appState.sessions[0]?.id;
-  const existingMsgs = appState.chatMessages.filter(m => m.session_id === curSessionId);
-  if (existingMsgs.length === 0) chatBox.innerHTML = '';
-
-  const userRow = document.createElement('div');
-  userRow.className = 'msg-row user';
-  userRow.innerHTML = `<div class="msg-bubble">${esc(content)}</div>`;
-  chatBox.appendChild(userRow);
-
-  const aiRow = document.createElement('div');
-  aiRow.className = 'msg-row assistant';
-  const aiBubble = document.createElement('div');
-  aiBubble.className = 'msg-bubble thinking';
-  aiBubble.innerHTML = THINKING_HTML;
-  aiRow.appendChild(aiBubble);
-  chatBox.appendChild(aiRow);
-  chatBox.scrollTop = chatBox.scrollHeight;
-
-  btn.disabled = true;
-  btn.classList.add('sending');
-  let startedStreaming = false;
-
-  try {
-    const result = await LocalEngine.streamChat(content, curSessionId, {
-      onThinking: () => {},
-      onChunk: text => {
-        if (!startedStreaming) {
-          startedStreaming = true;
-          aiBubble.classList.remove('thinking');
-          aiBubble.textContent = '';
-        }
-        aiBubble.textContent += text;
-        chatBox.scrollTop = chatBox.scrollHeight;
-      },
-      onBackgroundUpdate: latestState => {
-        appState = latestState;
-        renderAll();
-      }
-    });
-    activeSessionId = result.sessionId;
-    appState = result.state;
-    renderAll();
-    if (result.engine === 'local_fallback' && result.warning) {
-      toast(`调用失败：${result.warning}`);
-    } else if (result.count > 0) {
-      toast(`从对话中提炼了 ${result.count} 条待确认更新`);
-    }
-  } catch (err) {
-    aiBubble.classList.remove('thinking');
-    aiBubble.textContent = '发送失败：' + err.message;
-  } finally {
-    btn.disabled = false;
-    btn.classList.remove('sending');
-    syncComposerHeight();
-    chatBox.scrollTop = chatBox.scrollHeight;
-  }
-}
-
-async function handleFileImport(event) {
-  const fileList = Array.from(event.target.files || []);
-  if (!fileList.length) return;
-  const files = await Promise.all(
-    fileList.map(
-      f =>
-        new Promise(resolve => {
-          const reader = new FileReader();
-          reader.onload = () => resolve({ name: f.name, content: String(reader.result || '') });
-          reader.readAsText(f);
-        })
-    )
-  );
-  toast('正在解析笔记…');
-  const res = await LocalEngine.importFiles(files);
-  appState = res.state;
-  event.target.value = '';
-  renderAll();
-  toast(`已导入 ${res.importedFiles} 篇笔记，提炼 ${res.totalProposals} 条更新`);
-}
+document.addEventListener('click', closeTimelineFilter);
 
 // Renderers
 function renderAll() {
-  if (!activeSessionId || !appState.sessions.some(s => s.id === activeSessionId)) {
-    activeSessionId = appState.sessions[0]?.id || null;
-  }
-  document.getElementById('nav-proposal-dot')?.classList.toggle('hidden', appState.proposals.length === 0);
-  if (document.getElementById('chat-messages')) renderChat();
   renderMirror();
   renderModelList();
   renderSettingsFields();
-}
-
-function renderChat() {
-  const s = appState;
-  const sessions = s.sessions || [];
-  const currentSess = sessions.find(sess => sess.id === activeSessionId) || sessions[0];
-  document.getElementById('session-current-title').textContent = currentSess ? currentSess.title : '日常对话';
-
-  const chatBox = document.getElementById('chat-messages');
-  const msgs = (s.chatMessages || []).filter(m => m.session_id === activeSessionId);
-
-  const optionsHtml = sessions
-    .map(
-      sess => `
-      <button class="session-option ${sess.id === activeSessionId ? 'active' : ''}" onclick="selectSession('${sess.id}')">
-        <span class="session-option-title">${esc(sess.title)}</span>
-        ${sess.id === activeSessionId ? '<span class="session-check">✓</span>' : ''}
-      </button>`
-    )
-    .join('');
-
-  const actions = [];
-  if (msgs.length > 0) actions.push(`<button class="session-action-btn" onclick="createNewSession()">+ 新对话</button>`);
-  if (msgs.length > 0 || sessions.length > 1) actions.push(`<button class="session-action-btn danger" onclick="deleteCurrentSession()">删除当前对话</button>`);
-
-  document.getElementById('session-menu').innerHTML =
-    optionsHtml + (actions.length ? `<div class="session-menu-divider"></div>${actions.join('')}` : '');
-
-  chatBox.innerHTML = msgs.length
-    ? msgs
-        .map(
-          m => `
-      <div class="msg-row ${m.role === 'user' ? 'user' : 'assistant'}">
-        <div class="msg-bubble">${esc(m.content)}</div>
-      </div>`
-        )
-        .join('')
-    : `<div class="empty-greeting">${esc(getGreetingText())}</div>`;
-  chatBox.scrollTop = chatBox.scrollHeight;
-
-  const tray = document.getElementById('proposals-tray');
-  const list = document.getElementById('proposals-list');
-  document.getElementById('proposal-count').textContent = s.proposals.length ? `${s.proposals.length} 条` : '';
-
-  if (s.proposals.length === 0) {
-    tray.classList.add('hidden');
-    list.innerHTML = '';
-    return;
-  }
-
-  tray.classList.remove('hidden');
-  list.innerHTML = s.proposals
-    .map(pr => {
-      const p = pr.payload || {};
-      let prefix = '';
-      let editableText = '';
-      if (pr.kind === 'experience') {
-        prefix = p.occurredAt ? `${p.occurredAt} · ` : '';
-        editableText = p.summary || '';
-      } else if (pr.kind === 'thought') {
-        editableText = p.text || '';
-      } else if (pr.kind === 'routine') {
-        prefix = p.timeStr ? `${p.timeStr} · ` : '';
-        editableText = p.title || '';
-      } else if (pr.kind === 'belief_revision') {
-        prefix = `「${p.beliefTopic}」→ `;
-        editableText = p.statement || '';
-      } else if (pr.kind === 'new_belief') {
-        prefix = `「${p.topic}」`;
-        editableText = p.statement || '';
-      } else if (pr.kind === 'goal_revision') {
-        prefix = `「${p.goalTitle}」→ `;
-        editableText = p.vision || '';
-      } else if (pr.kind === 'new_goal') {
-        prefix = `[${p.horizon || '长期'}] ${p.title}：`;
-        editableText = p.vision || p.title || '';
-      } else if (pr.kind === 'principle') {
-        editableText = p.title || '';
-      } else if (pr.kind === 'habit') {
-        editableText = p.name || '';
-      }
-
-      return `
-      <div class="tray-item">
-        <div class="tray-item-text">
-          <span class="muted text-xs" style="margin-right:8px;">${propLabel[pr.kind] || pr.kind}</span>${prefix ? `<span class="muted text-xs">${esc(prefix)}</span>` : ''}<span id="prop-text-${pr.id}" class="tray-editable" contenteditable="true" spellcheck="false">${esc(editableText)}</span>
-          ${p.sourceQuote ? `<div class="tray-quote">原文：“${esc(p.sourceQuote)}”</div>` : ''}
-        </div>
-        <div class="row-gap" style="flex-shrink:0;">
-          <button class="link-btn" style="color:var(--accent);" onclick="resolveProposal('${pr.id}','accept')">采纳</button>
-          <button class="link-btn" onclick="resolveProposal('${pr.id}','dismiss')">忽略</button>
-        </div>
-      </div>`;
-    })
-    .join('');
 }
 
 function getItemMonthKey(isoStr) {
   const d = new Date(isoStr);
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
-function formatMonthLabel(ym) {
-  const [y, m] = ym.split('-');
-  return `${y} 年 ${Number(m)} 月`;
 }
 
 function getThoughtValence(t) {
@@ -473,8 +189,6 @@ function formatBucketTimeRange(startedAt, createdAt, fallbackMeta, bucket) {
   return `${endStr.replace(/\d{2}:\d{2}$/, '').trim()} ${startHHMM} – ${endHHMM}`.trim();
 }
 
-const expandedThreads = new Set();
-
 function toggleThread(id) {
   const panel = document.querySelector(`[data-thread-panel="${id}"]`);
   const icon = document.querySelector(`[data-thread-icon="${id}"]`);
@@ -485,7 +199,7 @@ function toggleThread(id) {
   if (icon) icon.classList.toggle('open', willOpen);
 }
 
-function startDetailEdit(el, collection, parentId, detailId) {
+function attachInlineEditor(el, onSave) {
   if (!el || el.isContentEditable) return;
   const wrap = el.closest('.swipe-wrap');
   if (wrap?.classList.contains('swiped')) {
@@ -518,9 +232,7 @@ function startDetailEdit(el, collection, parentId, detailId) {
     const finalText = next || orig;
     el.textContent = finalText;
     if (save && finalText !== orig) {
-      const res = LocalEngine.updateThreadDetail(collection, parentId, detailId, finalText);
-      appState = res.state;
-      toast('已保存');
+      onSave(finalText);
     }
   };
 
@@ -538,6 +250,14 @@ function startDetailEdit(el, collection, parentId, detailId) {
 
   el.addEventListener('blur', onBlur);
   el.addEventListener('keydown', onKeyDown);
+}
+
+function startDetailEdit(el, collection, parentId, detailId) {
+  attachInlineEditor(el, finalText => {
+    const res = LocalEngine.updateThreadDetail(collection, parentId, detailId, finalText);
+    appState = res.state;
+    toast('已保存');
+  });
 }
 
 function deleteDetailItem(collection, parentId, detailId) {
@@ -547,64 +267,12 @@ function deleteDetailItem(collection, parentId, detailId) {
   toast('已删除');
 }
 
-const CHEVRON_SVG = `<svg class="thread-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>`;
-
-const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
-
 function startInlineEdit(el, collection, id) {
-  if (!el || el.isContentEditable) return;
-  const wrap = el.closest('.swipe-wrap');
-  if (wrap?.classList.contains('swiped')) {
-    wrap.classList.remove('swiped');
-    return;
-  }
-  const orig = el.textContent;
-  el.contentEditable = 'true';
-  el.spellcheck = false;
-  el.focus();
-
-  // Place caret at end without shifting layout
-  try {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-  } catch {}
-
-  let done = false;
-  const finish = save => {
-    if (done) return;
-    done = true;
-    el.contentEditable = 'false';
-    el.removeAttribute('contenteditable');
-    el.removeEventListener('blur', onBlur);
-    el.removeEventListener('keydown', onKeyDown);
-    const next = save ? el.textContent.replace(/\s+/g, ' ').trim() : orig;
-    const finalText = next || orig;
-    el.textContent = finalText;
-    if (save && finalText !== orig) {
-      const res = LocalEngine.updateTimelineItem(collection, id, finalText);
-      appState = res.state;
-      toast('已保存');
-    }
-  };
-
-  const onBlur = () => finish(true);
-  const onKeyDown = e => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      el.blur();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      finish(false);
-    }
-  };
-
-  el.addEventListener('blur', onBlur);
-  el.addEventListener('keydown', onKeyDown);
+  attachInlineEditor(el, finalText => {
+    const res = LocalEngine.updateTimelineItem(collection, id, finalText);
+    appState = res.state;
+    toast('已保存');
+  });
 }
 
 function toggleTimelineFocus(target) {
@@ -643,7 +311,7 @@ function renderMirror() {
     }))
   ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
 
-  // Build 4x3 Year + Month picker (no extra text/buttons)
+  // Build 4x3 Year + Month picker
   const monthsWithData = new Set(allItems.map(it => it.monthKey).filter(Boolean));
   const triggerEl = document.getElementById('timeline-filter-trigger');
   const menuEl = document.getElementById('timeline-filter-menu');
@@ -761,9 +429,8 @@ function renderMirror() {
     : '<div class="muted text-xs" style="text-align:center;padding:20px 0;background:var(--bg);position:relative;z-index:1;">暂无记录</div>';
 
   const collapseFab = document.getElementById('timeline-collapse-fab');
-  const isExpanded = timelineLimit > 10;
   if (collapseFab) {
-    collapseFab.classList.toggle('hidden', !isExpanded);
+    collapseFab.classList.toggle('hidden', timelineLimit <= 10);
   }
 
   if (moreWrap) {
@@ -991,17 +658,6 @@ function renderModelList() {
 }
 
 // Mutations
-function resolveProposal(id, action) {
-  const edited = action === 'accept' ? document.getElementById(`prop-text-${id}`)?.innerText?.trim() : null;
-  const res = LocalEngine.resolveProposal(id, action, edited, latest => {
-    appState = latest;
-    renderAll();
-  });
-  appState = res.state;
-  renderAll();
-  toast(action === 'accept' ? '已写入个人模型' : '已忽略');
-}
-
 function deleteItem(collection, id) {
   const res = LocalEngine.deleteItem(collection, id);
   appState = res.state;
@@ -1009,42 +665,9 @@ function deleteItem(collection, id) {
   toast('已删除');
 }
 
-function openRoutineEdit(id) {
-  const item = appState.routine.find(r => r.id === id);
-  if (!item) return;
-  document.getElementById('modal-title').textContent = '编辑日常节律';
-  const form = document.getElementById('modal-form');
-  form.innerHTML = `
-    <label class="field"><span>时间点</span><input name="timeStr" type="text" value="${esc(item.time_str)}" required /></label>
-    <label class="field"><span>内容</span><input name="title" type="text" value="${esc(item.title)}" required /></label>
-    <label class="field"><span>精力（10-100）</span><input name="energy" type="number" min="10" max="100" value="${item.energy}" /></label>
-    <button class="btn-accent" type="submit">保存</button>
-  `;
-  form.onsubmit = e => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(form).entries());
-    const res = LocalEngine.updateRoutine(id, data);
-    appState = res.state;
-    closeModal();
-    renderAll();
-    toast('已更新');
-  };
-  document.getElementById('modal-backdrop').classList.remove('hidden');
-}
-
-function closeModal() {
-  document.getElementById('modal-backdrop').classList.add('hidden');
-}
-
 // Settings & Backup
 function renderSettingsFields() {
-  const st = appState.settings;
-  const urlEl = document.getElementById('set-api-url');
-  const modelEl = document.getElementById('set-api-model');
-  const keyEl = document.getElementById('set-api-key');
-  if (urlEl) urlEl.value = st.apiBaseUrl || 'https://api.deepseek.com';
-  if (modelEl) modelEl.value = st.apiModel || 'deepseek-flash';
-  if (keyEl) keyEl.placeholder = st.apiKey ? '已保存（留空则保持不变）' : '输入你的 DeepSeek / OpenAI API Key';
+  const st = appState.settings || {};
   const gdOut = document.getElementById('gd-signed-out');
   const gdIn = document.getElementById('gd-signed-in');
   const gdEmail = document.getElementById('gd-email-label');
@@ -1058,20 +681,6 @@ function renderSettingsFields() {
       gdLabel.textContent = appState.meta?.lastSyncAt
         ? `已连接 Google Drive · 上次同步 ${formatLocalTime(appState.meta.lastSyncAt)}`
         : '已连接 Google Drive';
-    }
-  }
-  const ghInput = document.getElementById('set-github-token');
-  if (ghInput) {
-    ghInput.placeholder = st.githubToken ? '已连接私有 Gist（留空保持不变）' : '填入仅含 gist 权限的 GitHub Token';
-  }
-  const syncLabel = document.getElementById('sync-status-label');
-  if (syncLabel) {
-    if (!st.githubToken) {
-      syncLabel.textContent = '未开启 Gist 同步';
-    } else if (appState.meta?.lastSyncAt) {
-      syncLabel.textContent = `已连接 · 上次同步 ${formatLocalTime(appState.meta.lastSyncAt)}`;
-    } else {
-      syncLabel.textContent = '已填 Token · 点击立即同步';
     }
   }
 }
@@ -1150,44 +759,17 @@ function closeSettingsModal() {
   document.getElementById('settings-backdrop').classList.add('hidden');
 }
 
-async function saveSettings() {
-  const keyEl = document.getElementById('set-api-key');
-  const urlEl = document.getElementById('set-api-url');
-  const modelEl = document.getElementById('set-api-model');
-  const key = keyEl ? keyEl.value.trim() : '';
-  const ghToken = document.getElementById('set-github-token')?.value.trim() || '';
-  const res = LocalEngine.saveSettings({
-    aiMode: 'llm',
-    apiBaseUrl: urlEl ? (urlEl.value.trim() || 'https://api.deepseek.com') : undefined,
-    apiModel: modelEl ? (modelEl.value.trim() || 'deepseek-flash') : undefined,
-    apiKey: key || '__KEEP__',
-    githubToken: ghToken || '__KEEP__'
-  });
-  appState = res.state;
-  if (keyEl) keyEl.value = '';
-  if (document.getElementById('set-github-token')) document.getElementById('set-github-token').value = '';
-  closeSettingsModal();
-  renderAll();
-  toast('设置已保存');
-  if (ghToken) {
-    triggerManualSync();
-  }
-}
-
 async function triggerManualSync() {
-  if (!appState.settings?.googleDriveToken && !appState.settings?.githubToken) {
-    toast('请先登录 Google 或填入 GitHub Token');
+  if (!appState.settings?.googleDriveToken) {
+    toast('请先登录 Google');
     return;
   }
-  const label = appState.settings?.googleDriveToken
-    ? document.getElementById('gd-sync-label')
-    : document.getElementById('sync-status-label');
+  const label = document.getElementById('gd-sync-label');
   if (label) label.textContent = '正在同步…';
   try {
     const res = await LocalEngine.syncNow();
     if (res?.state) {
       appState = res.state;
-      activeSessionId = appState.sessions?.[0]?.id || null;
       renderAll();
       toast(res.direction === 'pull' ? '已从云端拉取最新数据' : '已同步至云端');
     }
@@ -1222,7 +804,6 @@ function importJsonBackup(event) {
     try {
       const res = LocalEngine.importBackupJson(String(reader.result || '{}'));
       appState = res.state;
-      activeSessionId = appState.sessions?.[0]?.id || null;
       closeSettingsModal();
       renderAll();
       toast('备份已导入本机');
@@ -1244,7 +825,6 @@ async function resetDatabase() {
   if (!ok) return;
   const res = LocalEngine.resetEmpty();
   appState = res.state;
-  activeSessionId = appState.sessions?.[0]?.id || null;
   closeSettingsModal();
   renderAll();
   toast('已清空本机数据');
@@ -1253,7 +833,6 @@ async function resetDatabase() {
 Object.assign(window, {
   switchTab,
   setModelTab,
-  toggleSessionMenu,
   toggleTimelineFilter,
   toggleTimelineFocus,
   shiftTimelineYear,
@@ -1264,19 +843,10 @@ Object.assign(window, {
   toggleThread,
   startDetailEdit,
   deleteDetailItem,
-  selectSession,
-  createNewSession,
-  deleteCurrentSession,
-  sendChatMessage,
-  handleFileImport,
-  resolveProposal,
   deleteItem,
-  openRoutineEdit,
-  closeModal,
   openSettingsModal,
   closeSettingsModal,
   closeConfirmModal,
-  saveSettings,
   startGoogleLogin,
   disconnectGoogleDrive,
   copyMcpUrl,
@@ -1293,9 +863,7 @@ if ('serviceWorker' in navigator) {
 }
 
 LocalEngine.setSyncListener(status => {
-  const el = document.getElementById('sync-status-label');
   const gdEl = document.getElementById('gd-sync-label');
-  if (el && status) el.textContent = status;
   if (gdEl && status) gdEl.textContent = status;
 });
 
@@ -1363,11 +931,11 @@ let handledOAuthCallback = false;
 
 renderAll();
 
-// Quietly sync from Private Gist on startup & whenever returning to the app
+// Quietly sync from Google Drive on startup & whenever returning to the app
 let lastAutoPullAt = 0;
 
 function quietPullOnFocus() {
-  if (!appState.settings?.googleDriveToken && !appState.settings?.githubToken) return;
+  if (!appState.settings?.googleDriveToken) return;
   const now = Date.now();
   if (now - lastAutoPullAt < 15000) return;
   lastAutoPullAt = now;
@@ -1375,7 +943,6 @@ function quietPullOnFocus() {
     .then(res => {
       if (res?.synced && res.direction === 'pull' && res.state) {
         appState = res.state;
-        activeSessionId = appState.sessions?.[0]?.id || null;
         renderAll();
       }
     })

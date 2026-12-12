@@ -26,7 +26,7 @@ Almanac 云端不设任何用户数据库。所有记录 100% 保存在你自己
 
 1. 打开 https://thaliatwong-uni.github.io/almanac/，iPhone 可通过 Safari 添加到主屏幕作为独立 App 使用。
 2. 点击右上角设置，选择「使用 Google 登录」并勾选允许访问 Google Drive 文件权限。
-3. 登录后点击「复制我的专属 MCP 连接」。
+3. 登录后点击「复制私有 MCP 链接」。
 
 ### 2. 接入你常用的 AI
 

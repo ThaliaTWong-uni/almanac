@@ -966,9 +966,9 @@ async function copyMcpUrl() {
       btn.textContent = '已复制，粘贴到 Claude / ChatGPT 连接器即可 ✓';
       setTimeout(() => (btn.textContent = orig), 2200);
     }
-    toast('已复制专属 MCP 连接');
+    toast('已复制私有 MCP 链接');
   } catch {
-    prompt('复制下方你的专属 MCP 连接：', url);
+    prompt('复制下方你的私有 MCP 链接：', url);
   }
 }
 

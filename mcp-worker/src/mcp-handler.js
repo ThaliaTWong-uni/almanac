@@ -413,8 +413,8 @@ async function handleToolCall(store, name, args = {}) {
     if (type !== 'experience' && type !== 'thought') {
       throw new Error('type 必须为 experience 或 thought');
     }
-    if (uniqueIds.length < 2) {
-      throw new Error('entry_ids 至少需要 2 个不同的记录 id');
+    if (uniqueIds.length < 1) {
+      throw new Error('entry_ids 至少需要 1 个记录 id');
     }
     if (!summaryText) {
       throw new Error('summary 不能为空');
@@ -424,6 +424,30 @@ async function handleToolCall(store, name, args = {}) {
     const list = type === 'experience' ? state.experiences : state.thoughts;
     const idSet = new Set(uniqueIds);
     const targets = list.filter(item => idSet.has(item.id));
+    if (targets.length === 0) {
+      throw new Error('未找到匹配记录');
+    }
+
+    if (uniqueIds.length === 1) {
+      const target = targets[0];
+      if (type === 'experience') {
+        target.summary = summaryText;
+        if (args.category) target.category = normalizeCategory(args.category);
+      } else {
+        target.text = summaryText;
+        if (args.valence) target.valence = normalizeValence(args.valence);
+      }
+      await store.writeState(state);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `已更新${type === 'experience' ? '经历' : '思绪'}总结（id=${target.id}）。`
+          }
+        ]
+      };
+    }
+
     if (targets.length < 2) {
       throw new Error(`仅找到 ${targets.length} 条匹配记录，无法合并`);
     }

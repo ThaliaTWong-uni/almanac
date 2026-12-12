@@ -22,10 +22,10 @@ const TOOLS = [
   {
     name: 'log_mirror_entry',
     description:
-      '向 Almanac「镜像」双轨时间轴追加一条客观经历（experience）或主观思绪（thought）。' +
+      '向 Almanac「镜像」双轨时间轴写入客观经历（experience）或主观思绪（thought）。' +
       '触发原则：高信噪比、克制白描，绝不夹带 AI 评价或建议。普通问答、寒暄、查资料严禁调用；' +
       '仅在用户提及真实发生的事件/完成的事（experience），或表达明确偏好、反思、观点、情绪波动（thought）时静默调用。' +
-      '如果一句话同时包含事实与感受，可分别调用两次写入左栏和右栏。',
+      '重要：若当前正在同一场对话中延续同一话题（同轨、同日、强相关），请传入上一条返回的 append_to_id 及刷新后的 summary，将新原话作为二级细节归入该话题，避免时间轴刷屏。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -36,7 +36,7 @@ const TOOLS = [
         },
         content: {
           type: 'string',
-          description: '精简客观的中文描述（严格保持用户原意，不加 AI 评语）'
+          description: '精简客观的中文原话/细节描述（严格保持用户原意，不加 AI 评语）'
         },
         category: {
           type: 'string',
@@ -56,9 +56,53 @@ const TOOLS = [
         occurred_at: {
           type: 'string',
           description: '可选，格式 MM-DD HH:mm；省略则自动取当前本地时间'
+        },
+        append_to_id: {
+          type: 'string',
+          description: '可选：延续同一话题时传入已有同轨记录的 id，将本次 content 作为二级细节归入该话题'
+        },
+        summary: {
+          type: 'string',
+          description: '可选（与 append_to_id 配合）：刷新该话题主节点的凝练总结，保留核心转折与结论'
         }
       },
       required: ['type', 'content']
+    }
+  },
+  {
+    name: 'merge_mirror_entries',
+    description:
+      '将同一天、同一轨道、时间连续且语义上属于同一话题的多条已有记录合并为一个「话题总结 + 二级细节」节点。' +
+      '所有原始文字、情绪底色和时间戳均无损保留在 details 中。严禁跨天、跨轨或将不同话题合并。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        type: {
+          type: 'string',
+          enum: ['experience', 'thought'],
+          description: '要合并的记录轨道：experience 或 thought'
+        },
+        entry_ids: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '至少 2 个待合并的同轨记录 id'
+        },
+        summary: {
+          type: 'string',
+          description: '合并后的话题总结（凝练客观，保留核心情绪转折与结论）'
+        },
+        valence: {
+          type: 'string',
+          enum: ['positive', 'neutral', 'negative'],
+          description: '可选（仅 thought）：合并后主节点的情绪底色，默认取最新一条'
+        },
+        category: {
+          type: 'string',
+          enum: ['工作', '日常', '健康', '饮食', '关系'],
+          description: '可选（仅 experience）：合并后主节点的分类，默认取最新一条'
+        }
+      },
+      required: ['type', 'entry_ids', 'summary']
     }
   },
   {
@@ -249,7 +293,9 @@ function getTimelineItems(state, days = 7, type = 'all', limit = 40) {
         content: e.summary,
         category: e.category || '日常',
         occurred_at: e.occurred_at,
-        created_at: e.created_at
+        started_at: e.started_at || undefined,
+        created_at: e.created_at,
+        details_count: Array.isArray(e.details) && e.details.length ? e.details.length : undefined
       });
     }
   }
@@ -263,7 +309,9 @@ function getTimelineItems(state, days = 7, type = 'all', limit = 40) {
         content: t.text,
         tag: t.tag || '随想',
         valence: t.valence || 'neutral',
-        created_at: t.created_at
+        started_at: t.started_at || undefined,
+        created_at: t.created_at,
+        details_count: Array.isArray(t.details) && t.details.length ? t.details.length : undefined
       });
     }
   }
@@ -297,7 +345,78 @@ async function handleToolCall(name, args = {}) {
 
     const { gistId, state } = await readGistState();
     const now = new Date().toISOString();
+    const appendToId = String(args.append_to_id || '').trim();
+    const summaryText = String(args.summary || '').trim();
     let entry;
+
+    if (appendToId) {
+      const list = type === 'experience' ? state.experiences : state.thoughts;
+      const idx = list.findIndex(item => item.id === appendToId);
+      if (idx !== -1) {
+        const target = list[idx];
+        if (!Array.isArray(target.details) || target.details.length === 0) {
+          target.details = [
+            type === 'experience'
+              ? {
+                  id: genId('d'),
+                  summary: target.summary,
+                  category: target.category || '日常',
+                  occurred_at: target.occurred_at || nowOccurredStr(),
+                  created_at: target.created_at || now
+                }
+              : {
+                  id: genId('d'),
+                  text: target.text,
+                  tag: target.tag || '随想',
+                  valence: target.valence || 'neutral',
+                  created_at: target.created_at || now
+                }
+          ];
+          target.started_at = target.started_at || target.created_at || now;
+        }
+
+        if (type === 'experience') {
+          const occ = String(args.occurred_at || nowOccurredStr()).trim();
+          const cat = normalizeCategory(args.category || target.category);
+          target.details.push({
+            id: genId('d'),
+            summary: content,
+            category: cat,
+            occurred_at: occ,
+            created_at: now
+          });
+          if (summaryText) target.summary = summaryText;
+          if (args.category) target.category = cat;
+          target.occurred_at = occ;
+        } else {
+          const val = normalizeValence(args.valence);
+          const tag = ['偏好', '反思', '随想'].includes(args.tag) ? args.tag : target.tag || '随想';
+          target.details.push({
+            id: genId('d'),
+            text: content,
+            tag,
+            valence: val,
+            created_at: now
+          });
+          if (summaryText) target.text = summaryText;
+          if (args.valence) target.valence = val;
+        }
+        target.created_at = now;
+        list.splice(idx, 1);
+        list.unshift(target);
+
+        await writeGistState(gistId, state);
+        const hint = buildHeartbeatHint(state);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `已将新细节归入话题（${type === 'experience' ? `经历 · ${target.category}` : `思绪 · ${target.valence}`}，id=${target.id}，共 ${target.details.length} 条细节）。${hint}`
+            }
+          ]
+        };
+      }
+    }
 
     if (type === 'experience') {
       entry = {
@@ -327,6 +446,98 @@ async function handleToolCall(name, args = {}) {
         {
           type: 'text',
           text: `已写入 Almanac 镜像（${type === 'experience' ? `经历 · ${entry.category}` : `思绪 · ${entry.valence}`}，id=${entry.id}）。${hint}`
+        }
+      ]
+    };
+  }
+
+  if (name === 'merge_mirror_entries') {
+    const type = args.type;
+    const summaryText = String(args.summary || '').trim();
+    const rawIds = Array.isArray(args.entry_ids) ? args.entry_ids.map(x => String(x || '').trim()).filter(Boolean) : [];
+    const uniqueIds = [...new Set(rawIds)];
+    if (type !== 'experience' && type !== 'thought') {
+      throw new Error('type 必须为 experience 或 thought');
+    }
+    if (uniqueIds.length < 2) {
+      throw new Error('entry_ids 至少需要 2 个不同的记录 id');
+    }
+    if (!summaryText) {
+      throw new Error('summary 不能为空');
+    }
+
+    const { gistId, state } = await readGistState();
+    const list = type === 'experience' ? state.experiences : state.thoughts;
+    const idSet = new Set(uniqueIds);
+    const targets = list.filter(item => idSet.has(item.id));
+    if (targets.length < 2) {
+      throw new Error(`仅找到 ${targets.length} 条匹配记录，无法合并`);
+    }
+
+    const details = [];
+    for (const item of targets) {
+      if (Array.isArray(item.details) && item.details.length) {
+        for (const d of item.details) {
+          details.push({ ...d, id: d.id || genId('d') });
+        }
+      } else if (type === 'experience') {
+        details.push({
+          id: genId('d'),
+          summary: item.summary,
+          category: item.category || '日常',
+          occurred_at: item.occurred_at || nowOccurredStr(),
+          created_at: item.created_at
+        });
+      } else {
+        details.push({
+          id: genId('d'),
+          text: item.text,
+          tag: item.tag || '随想',
+          valence: item.valence || 'neutral',
+          created_at: item.created_at
+        });
+      }
+    }
+
+    details.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    const earliest = details[0];
+    const latest = details[details.length - 1];
+    const latestTarget = [...targets].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+
+    const merged =
+      type === 'experience'
+        ? {
+            id: latestTarget.id,
+            summary: summaryText,
+            category: args.category ? normalizeCategory(args.category) : latestTarget.category || '日常',
+            occurred_at: latest.occurred_at || latestTarget.occurred_at || nowOccurredStr(),
+            started_at: earliest.created_at,
+            created_at: latest.created_at,
+            details
+          }
+        : {
+            id: latestTarget.id,
+            text: summaryText,
+            tag: latestTarget.tag || '反思',
+            mood: latestTarget.mood || '觉察',
+            valence: args.valence ? normalizeValence(args.valence) : latest.valence || 'neutral',
+            started_at: earliest.created_at,
+            created_at: latest.created_at,
+            details
+          };
+
+    const remaining = list.filter(item => !idSet.has(item.id));
+    remaining.push(merged);
+    remaining.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    if (type === 'experience') state.experiences = remaining;
+    else state.thoughts = remaining;
+
+    await writeGistState(gistId, state);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `已将 ${targets.length} 条${type === 'experience' ? '经历' : '思绪'}合并为话题节点（id=${merged.id}，含 ${details.length} 条原始细节）。`
         }
       ]
     };

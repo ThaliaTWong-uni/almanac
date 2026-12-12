@@ -1200,6 +1200,56 @@ export const LocalEngine = {
     return { state };
   },
 
+  updateThreadDetail(collection, parentId, detailId, text) {
+    const state = loadState();
+    const trimmed = String(text || '').trim();
+    if (!trimmed || !Array.isArray(state[collection])) return { state };
+    const parent = state[collection].find(x => x.id === parentId);
+    if (!parent || !Array.isArray(parent.details)) return { state };
+    const detail = parent.details.find(d => d.id === detailId);
+    if (detail) {
+      if (collection === 'experiences') detail.summary = trimmed;
+      else detail.text = trimmed;
+      saveState(state);
+    }
+    return { state };
+  },
+
+  deleteThreadDetail(collection, parentId, detailId) {
+    const state = loadState();
+    if (!Array.isArray(state[collection])) return { state };
+    const parentIdx = state[collection].findIndex(x => x.id === parentId);
+    if (parentIdx === -1) return { state };
+    const parent = state[collection][parentIdx];
+    if (!Array.isArray(parent.details)) return { state };
+
+    parent.details = parent.details.filter(d => d.id !== detailId);
+    if (parent.details.length === 0) {
+      state[collection].splice(parentIdx, 1);
+    } else if (parent.details.length === 1) {
+      const only = parent.details[0];
+      if (collection === 'experiences') {
+        parent.summary = only.summary || parent.summary;
+        if (only.category) parent.category = only.category;
+        if (only.occurred_at) parent.occurred_at = only.occurred_at;
+      } else {
+        parent.text = only.text || parent.text;
+        if (only.valence) parent.valence = only.valence;
+        if (only.tag) parent.tag = only.tag;
+      }
+      if (only.created_at) parent.created_at = only.created_at;
+      delete parent.details;
+      delete parent.started_at;
+    } else {
+      parent.details.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+      parent.started_at = parent.details[0].created_at || parent.started_at;
+      parent.created_at = parent.details[parent.details.length - 1].created_at || parent.created_at;
+    }
+
+    saveState(state);
+    return { state };
+  },
+
   updateRoutine(id, { timeStr, title, energy }) {
     const state = loadState();
     const r = state.routine.find(x => x.id === id);

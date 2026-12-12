@@ -455,6 +455,100 @@ function formatBucketTime(isoStr, fallbackMeta, bucket) {
   return full;
 }
 
+function extractHHMM(isoStr, fallbackMeta) {
+  const full = formatLocalTime(isoStr) || fallbackMeta || '';
+  const m = String(full).match(/(\d{2}:\d{2})$/);
+  return m ? m[1] : full;
+}
+
+function formatBucketTimeRange(startedAt, createdAt, fallbackMeta, bucket) {
+  const endStr = formatBucketTime(createdAt, fallbackMeta, bucket);
+  if (!startedAt) return endStr;
+  const startHHMM = extractHHMM(startedAt, '');
+  const endHHMM = extractHHMM(createdAt, fallbackMeta);
+  if (!startHHMM || !endHHMM || startHHMM === endHHMM) return endStr;
+  if (bucket === '今天' || bucket === '昨天') {
+    return `${startHHMM} – ${endHHMM}`;
+  }
+  return `${endStr.replace(/\d{2}:\d{2}$/, '').trim()} ${startHHMM} – ${endHHMM}`.trim();
+}
+
+const expandedThreads = new Set();
+
+function toggleThread(id) {
+  const panel = document.querySelector(`[data-thread-panel="${id}"]`);
+  const label = document.querySelector(`[data-thread-label="${id}"]`);
+  const icon = document.querySelector(`[data-thread-icon="${id}"]`);
+  const willOpen = !expandedThreads.has(id);
+  if (willOpen) expandedThreads.add(id);
+  else expandedThreads.delete(id);
+  if (panel) panel.classList.toggle('open', willOpen);
+  if (icon) icon.classList.toggle('open', willOpen);
+  if (label) {
+    const count = label.getAttribute('data-count') || '';
+    label.textContent = willOpen ? '收起细节' : `${count} 条细节`;
+  }
+}
+
+function startDetailEdit(el, collection, parentId, detailId) {
+  if (!el || el.isContentEditable) return;
+  const orig = el.textContent;
+  el.contentEditable = 'true';
+  el.spellcheck = false;
+  el.focus();
+
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } catch {}
+
+  let done = false;
+  const finish = save => {
+    if (done) return;
+    done = true;
+    el.contentEditable = 'false';
+    el.removeAttribute('contenteditable');
+    el.removeEventListener('blur', onBlur);
+    el.removeEventListener('keydown', onKeyDown);
+    const next = save ? el.textContent.replace(/\s+/g, ' ').trim() : orig;
+    const finalText = next || orig;
+    el.textContent = finalText;
+    if (save && finalText !== orig) {
+      const res = LocalEngine.updateThreadDetail(collection, parentId, detailId, finalText);
+      appState = res.state;
+      toast('已保存');
+    }
+  };
+
+  const onBlur = () => finish(true);
+  const onKeyDown = e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      el.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      finish(false);
+    }
+  };
+
+  el.addEventListener('blur', onBlur);
+  el.addEventListener('keydown', onKeyDown);
+}
+
+function deleteDetailItem(collection, parentId, detailId) {
+  const res = LocalEngine.deleteThreadDetail(collection, parentId, detailId);
+  appState = res.state;
+  renderAll();
+  toast('已删除');
+}
+
+const CHEVRON_SVG = `<svg class="thread-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>`;
+
 const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
 function startInlineEdit(el, collection, id) {
@@ -529,6 +623,8 @@ function renderMirror() {
       text: e.summary,
       catKey: getExpCategoryKey(e.category),
       meta: e.occurred_at,
+      startedAt: e.started_at || '',
+      details: Array.isArray(e.details) && e.details.length > 1 ? e.details : null,
       dayBucket: getDayBucket(e.created_at),
       monthKey: getItemMonthKey(e.created_at),
       sortKey: e.created_at || ''
@@ -539,6 +635,8 @@ function renderMirror() {
       text: t.text,
       valence: getThoughtValence(t),
       meta: formatLocalTime(t.created_at),
+      startedAt: t.started_at || '',
+      details: Array.isArray(t.details) && t.details.length > 1 ? t.details : null,
       dayBucket: getDayBucket(t.created_at),
       monthKey: getItemMonthKey(t.created_at),
       sortKey: t.created_at || ''
@@ -592,12 +690,51 @@ function renderMirror() {
     ? visible
         .map(it => {
           const col = it.kind === 'experience' ? 'experiences' : 'thoughts';
+          const isThread = Boolean(it.details && it.details.length > 1);
+          const isThreadOpen = isThread && expandedThreads.has(it.id);
           const delBtn = `<button class="link-btn dual-entry-del" onclick="event.stopPropagation();deleteItem('${col}','${it.id}')">删除</button>`;
           const swipeAction = `<div class="swipe-actions"><button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('${col}','${it.id}')">${TRASH_SVG}</button></div>`;
-          const timeStr = formatBucketTime(it.sortKey, it.meta, it.dayBucket);
+          const timeStr = isThread
+            ? formatBucketTimeRange(it.startedAt || it.details[0]?.created_at, it.sortKey, it.meta, it.dayBucket)
+            : formatBucketTime(it.sortKey, it.meta, it.dayBucket);
           const vClass = it.kind === 'thought' ? ` thought-${it.valence || 'neutral'}` : ` exp-${it.catKey || 'life'}`;
-          const dotCls = it.kind === 'experience' ? `exp exp-${it.catKey || 'life'}` : `thought thought-${it.valence || 'neutral'}`;
-          const textHtml = `<div class="dual-entry-text" onclick="startInlineEdit(this,'${col}','${it.id}')">${esc(it.text)}</div>`;
+          const dotCls =
+            (it.kind === 'experience' ? `exp exp-${it.catKey || 'life'}` : `thought thought-${it.valence || 'neutral'}`) +
+            (isThread ? ' is-thread' : '');
+          const textHtml = `<div class="dual-entry-text${isThread ? ' is-summary' : ''}" onclick="startInlineEdit(this,'${col}','${it.id}')">${esc(it.text)}</div>`;
+
+          let threadMetaExtra = '';
+          let submenuHtml = '';
+          if (isThread) {
+            const arcDotsHtml =
+              it.kind === 'thought'
+                ? `<span class="thread-arc-dots">${it.details
+                    .map(d => `<span class="arc-dot thought-${getThoughtValence(d)}"></span>`)
+                    .join('')}</span>`
+                : '';
+            const toggleBtn = `<button type="button" class="link-btn thread-toggle" onclick="event.stopPropagation();toggleThread('${it.id}')"><span data-thread-label="${it.id}" data-count="${it.details.length}">${
+              isThreadOpen ? '收起细节' : `${it.details.length} 条细节`
+            }</span><span data-thread-icon="${it.id}" class="thread-chevron-wrap${isThreadOpen ? ' open' : ''}">${CHEVRON_SVG}</span></button>`;
+            threadMetaExtra = `${arcDotsHtml}${toggleBtn}`;
+
+            const detailRows = it.details
+              .map(d => {
+                const dText = it.kind === 'experience' ? d.summary || '' : d.text || '';
+                const dDotCls =
+                  it.kind === 'experience'
+                    ? `exp-${getExpCategoryKey(d.category)}`
+                    : `thought-${getThoughtValence(d)}`;
+                const dTime = extractHHMM(d.created_at, d.occurred_at);
+                return `<div class="thread-detail-row"><span class="thread-detail-dot ${dDotCls}"></span><div class="thread-detail-body"><div class="thread-detail-text" onclick="event.stopPropagation();startDetailEdit(this,'${col}','${it.id}','${d.id}')">${esc(
+                  dText
+                )}</div><div class="thread-detail-meta"><span>${esc(
+                  dTime
+                )}</span><button type="button" class="link-btn thread-detail-del" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">删除</button></div></div></div>`;
+              })
+              .join('');
+
+            submenuHtml = `<div data-thread-panel="${it.id}" class="thread-submenu-panel${isThreadOpen ? ' open' : ''}"><div class="thread-submenu-inner"><div class="thread-submenu-tree">${detailRows}</div></div></div>`;
+          }
 
           let breakHtml = '';
           if (it.dayBucket !== lastBucket) {
@@ -607,9 +744,9 @@ function renderMirror() {
 
           const swipeCard = `<div class="swipe-wrap${vClass}">${swipeAction}<div class="dual-entry">${textHtml}<div class="dual-entry-meta">${
             timelineFocus !== 'both' || it.kind === 'thought'
-              ? `<span>${esc(timeStr)}</span>${delBtn}`
-              : `${delBtn}<span>${esc(timeStr)}</span>`
-          }</div></div></div>`;
+              ? `<span>${esc(timeStr)}</span>${threadMetaExtra}${delBtn}`
+              : `${delBtn}${threadMetaExtra}<span>${esc(timeStr)}</span>`
+          }</div>${submenuHtml}</div></div>`;
 
           let rowHtml = '';
           if (timelineFocus !== 'both') {
@@ -1125,6 +1262,9 @@ Object.assign(window, {
   loadMoreTimeline,
   collapseTimeline,
   startInlineEdit,
+  toggleThread,
+  startDetailEdit,
+  deleteDetailItem,
   selectSession,
   createNewSession,
   deleteCurrentSession,

@@ -57,7 +57,11 @@ Almanac 云端不设任何用户数据库。所有记录 100% 保存在你自己
 
 ### 3. 触发规则模板
 
-将以下内容粘贴至 ChatGPT / Claude 的自定义指令，或写入 Antigravity 的 `~/.gemini/config/rules/almanac.md`：
+将以下内容按所用客户端填入对应位置，AI 即可在日常聊天时自动辨认并记录：
+
+- **ChatGPT**：Settings → Personalization → Custom instructions
+- **Claude**：Settings → Profile → Personal preferences
+- **Antigravity**：写入 `~/.gemini/config/rules/almanac.md`
 
 ```text
 我挂载了名为 Almanac 的个人历书 MCP 工具：

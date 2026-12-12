@@ -30,6 +30,14 @@ Almanac 云端不设任何用户数据库。所有记录 100% 保存在你自己
 
 ### 2. 接入你常用的 AI
 
+#### ChatGPT · 需 Plus 及以上
+
+网页端进入 Settings → Apps & Connectors → Advanced 开启 Developer mode，返回新建连接器：名称填 `Almanac`，URL 粘贴你的专属连接，Authentication 选 No authentication 保存，手机端 App 自动同步。
+
+#### Claude · 需 Pro 及以上
+
+进入 Settings → Connectors → Add custom connector，名称填 `Almanac`，粘贴你的专属连接保存，手机端 App 自动同步。
+
 #### Antigravity · 免费可用
 
 1. 打开 `~/.gemini/config/mcp_config.json`，加入以下配置并重启或新开对话：
@@ -46,14 +54,6 @@ Almanac 云端不设任何用户数据库。所有记录 100% 保存在你自己
 
 2. 如需日常聊天自动静默记录，在 `~/.gemini/config/rules/almanac.md` 写入下方触发规则，首次调用 `log_mirror_entry` 时允许自动执行即可。
 3. 如需每天定时自动汇总，可在 Antigravity 中输入 `/automation`，创建每日定时任务调用 `read_mirror_timeline` 与 `update_mirror_summary`。
-
-#### ChatGPT · 需 Plus 及以上
-
-网页端进入 Settings → Apps & Connectors → Advanced 开启 Developer mode，返回新建连接器：名称填 `Almanac`，URL 粘贴你的专属连接，Authentication 选 No authentication 保存，手机端 App 自动同步。
-
-#### Claude · 需 Pro 及以上
-
-进入 Settings → Connectors → Add custom connector，名称填 `Almanac`，粘贴你的专属连接保存，手机端 App 自动同步。
 
 ### 3. 触发规则模板
 

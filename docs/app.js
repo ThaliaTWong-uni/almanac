@@ -946,8 +946,38 @@ function startGoogleLogin() {
   window.location.href = `${base}/auth/google/start?redirect=${redirect}`;
 }
 
-function disconnectGoogleDrive() {
-  if (!confirm('断开 Google Drive 连接？（你的云端数据不会删除，可随时重新登录）')) return;
+let confirmResolver = null;
+
+function openConfirmModal({ title, sub = '', okText = '确认', danger = false }) {
+  return new Promise(resolve => {
+    confirmResolver = resolve;
+    document.getElementById('confirm-title').textContent = title;
+    const subEl = document.getElementById('confirm-sub');
+    subEl.textContent = sub;
+    subEl.classList.toggle('hidden', !sub);
+    const okBtn = document.getElementById('confirm-ok-btn');
+    okBtn.textContent = okText;
+    okBtn.classList.toggle('danger', Boolean(danger));
+    document.getElementById('confirm-backdrop').classList.remove('hidden');
+  });
+}
+
+function closeConfirmModal(accepted) {
+  document.getElementById('confirm-backdrop').classList.add('hidden');
+  if (confirmResolver) {
+    const fn = confirmResolver;
+    confirmResolver = null;
+    fn(Boolean(accepted));
+  }
+}
+
+async function disconnectGoogleDrive() {
+  const ok = await openConfirmModal({
+    title: '断开 Google Drive 连接？',
+    sub: '云端数据仍会保留。',
+    okText: '断开'
+  });
+  if (!ok) return;
   const res = LocalEngine.disconnectGoogleDrive();
   appState = res.state;
   renderAll();
@@ -1068,14 +1098,20 @@ function importJsonBackup(event) {
   event.target.value = '';
 }
 
-function resetDatabase() {
-  if (!confirm('确定清空当前设备上的全部 Almanac 数据？（云端配置会保留）')) return;
+async function resetDatabase() {
+  const ok = await openConfirmModal({
+    title: '清空本机全部数据？',
+    sub: '云端备份不受影响。',
+    okText: '清空',
+    danger: true
+  });
+  if (!ok) return;
   const res = LocalEngine.resetEmpty();
   appState = res.state;
   activeSessionId = appState.sessions?.[0]?.id || null;
   closeSettingsModal();
   renderAll();
-  toast('已清空');
+  toast('已清空本机数据');
 }
 
 Object.assign(window, {
@@ -1100,6 +1136,7 @@ Object.assign(window, {
   closeModal,
   openSettingsModal,
   closeSettingsModal,
+  closeConfirmModal,
   saveSettings,
   startGoogleLogin,
   disconnectGoogleDrive,

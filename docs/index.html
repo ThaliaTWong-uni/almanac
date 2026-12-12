@@ -186,6 +186,18 @@
     </div>
   </div>
 
+  <!-- Custom Minimal Confirm Modal -->
+  <div id="confirm-backdrop" class="modal-backdrop hidden" style="z-index:80;" onclick="closeConfirmModal(false)">
+    <div class="confirm-card" onclick="event.stopPropagation()">
+      <div id="confirm-title" class="confirm-title"></div>
+      <div id="confirm-sub" class="confirm-sub"></div>
+      <div class="confirm-actions">
+        <button class="confirm-cancel-btn" onclick="closeConfirmModal(false)">取消</button>
+        <button id="confirm-ok-btn" class="confirm-ok-btn" onclick="closeConfirmModal(true)">确认</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./app.js"></script>
 </body>
 </html>

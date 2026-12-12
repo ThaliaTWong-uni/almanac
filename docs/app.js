@@ -928,6 +928,12 @@ LocalEngine.setSyncListener(status => {
   if (gdEl && status) gdEl.textContent = status;
 });
 
+LocalEngine.setStateListener(nextState => {
+  if (!nextState) return;
+  appState = nextState;
+  renderAll();
+});
+
 // Handle Google OAuth callback hash (#gd_token=...&gd_email=...)
 let handledOAuthCallback = false;
 (() => {

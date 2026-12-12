@@ -7,6 +7,82 @@ let isPushingDrive = false;
 let isPullingDrive = false;
 let needsAnotherPush = false;
 let onSyncStatusChange = () => {};
+let onStateUpdated = () => {};
+
+const SYNC_COLLECTIONS = ['experiences', 'thoughts', 'routine', 'weeklyDone', 'habits', 'principles', 'goals', 'beliefs'];
+
+function markDirty(state, id) {
+  if (!id) return;
+  state.meta = state.meta || {};
+  const set = new Set(state.meta.dirtyIds || []);
+  set.add(id);
+  state.meta.dirtyIds = Array.from(set);
+}
+
+function markDeleted(state, id) {
+  if (!id) return;
+  state.meta = state.meta || {};
+  const delSet = new Set(state.meta.deletedIds || []);
+  delSet.add(id);
+  state.meta.deletedIds = Array.from(delSet);
+  if (Array.isArray(state.meta.dirtyIds)) {
+    state.meta.dirtyIds = state.meta.dirtyIds.filter(x => x !== id);
+  }
+}
+
+function mergeCollection(localArr = [], remoteArr = [], { deletedSet, dirtySet, collection }) {
+  const map = new Map();
+  for (const item of localArr || []) {
+    if (item?.id && !deletedSet.has(item.id)) {
+      map.set(item.id, item);
+    }
+  }
+  for (const r of remoteArr || []) {
+    if (!r?.id || deletedSet.has(r.id)) continue;
+    const l = map.get(r.id);
+    if (!l) {
+      map.set(r.id, r);
+      continue;
+    }
+    if (dirtySet.has(r.id)) {
+      continue;
+    }
+    const rTime = String(r.updated_at || r.created_at || '');
+    const lTime = String(l.updated_at || l.created_at || '');
+    const rDetails = Array.isArray(r.details) ? r.details.length : 0;
+    const lDetails = Array.isArray(l.details) ? l.details.length : 0;
+    if (rTime > lTime || rDetails > lDetails) {
+      map.set(r.id, r);
+    }
+  }
+  const merged = Array.from(map.values());
+  if (collection === 'routine') {
+    merged.sort((a, b) => String(a.time_str || '').localeCompare(String(b.time_str || '')));
+  } else if (collection === 'experiences' || collection === 'thoughts') {
+    merged.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  }
+  return merged;
+}
+
+function mergeStates(local, remote) {
+  if (!remote) return local;
+  const deletedSet = new Set(local.meta?.deletedIds || []);
+  const dirtySet = new Set(local.meta?.dirtyIds || []);
+  const merged = {
+    ...createEmptyState(),
+    ...local,
+    meta: {
+      ...(remote.meta || {}),
+      ...(local.meta || {}),
+      updatedAt: new Date().toISOString()
+    },
+    settings: { ...local.settings }
+  };
+  for (const col of SYNC_COLLECTIONS) {
+    merged[col] = mergeCollection(local[col], remote[col], { deletedSet, dirtySet, collection: col });
+  }
+  return merged;
+}
 
 function createEmptyState() {
   const now = new Date().toISOString();
@@ -79,9 +155,14 @@ function saveState(state, { skipSync = false } = {}) {
 }
 
 function buildCloudPayload(state) {
+  const cleanMeta = { ...(state.meta || {}) };
+  delete cleanMeta.dirtyIds;
+  delete cleanMeta.deletedIds;
+  delete cleanMeta.forceOverwrite;
   return JSON.stringify(
     {
       ...state,
+      meta: cleanMeta,
       settings: {
         googleDriveToken: '',
         googleEmail: ''
@@ -92,9 +173,18 @@ function buildCloudPayload(state) {
   );
 }
 
-async function pushStateToGoogleDrive() {
-  const state = loadState();
-  const token = cleanToken(state.settings?.googleDriveToken);
+async function fetchRemoteState(token) {
+  const res = await fetch(`${CLOUD_WORKER_BASE}/api/drive/state`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) throw new Error(await readApiError(res));
+  const data = await res.json();
+  return data?.state || null;
+}
+
+async function pushStateToGoogleDrive(prefetchedRemote = undefined) {
+  const local = loadState();
+  const token = cleanToken(local.settings?.googleDriveToken);
   if (!token) return null;
 
   if (isPushingDrive) {
@@ -106,22 +196,56 @@ async function pushStateToGoogleDrive() {
   needsAnotherPush = false;
   onSyncStatusChange('同步中…');
   try {
+    let stateToPush = local;
+    let mergedFromRemote = false;
+
+    if (!local.meta?.forceOverwrite) {
+      let remoteState = prefetchedRemote;
+      if (remoteState === undefined) {
+        try {
+          remoteState = await fetchRemoteState(token);
+        } catch {
+          remoteState = null;
+        }
+      }
+      if (remoteState) {
+        stateToPush = mergeStates(local, remoteState);
+        mergedFromRemote = true;
+      }
+    }
+
+    const pushedUpdatedAt = stateToPush.meta?.updatedAt || new Date().toISOString();
+    stateToPush.meta = { ...(stateToPush.meta || {}), updatedAt: pushedUpdatedAt };
+
     const res = await fetch(`${CLOUD_WORKER_BASE}/api/drive/state`, {
       method: 'PUT',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
       },
-      body: buildCloudPayload(state)
+      body: buildCloudPayload(stateToPush)
     });
     if (!res.ok) throw new Error(await readApiError(res));
 
     const syncTime = new Date().toISOString();
     const latest = loadState();
-    latest.meta.lastSyncAt = syncTime;
-    saveState(latest, { skipSync: true });
+    const hadConcurrentEdit = latest.meta?.updatedAt && latest.meta.updatedAt !== local.meta?.updatedAt;
+    const finalState = hadConcurrentEdit ? latest : stateToPush;
+    finalState.meta = {
+      ...(finalState.meta || {}),
+      lastSyncAt: syncTime
+    };
+    if (!hadConcurrentEdit) {
+      delete finalState.meta.dirtyIds;
+      delete finalState.meta.deletedIds;
+      delete finalState.meta.forceOverwrite;
+    }
+    saveState(finalState, { skipSync: true });
+    if (mergedFromRemote && !hadConcurrentEdit) {
+      onStateUpdated(finalState);
+    }
     onSyncStatusChange('已同步至 Google Drive');
-    return latest;
+    return finalState;
   } catch (err) {
     onSyncStatusChange(`同步失败: ${err.message}`);
     throw err;
@@ -146,12 +270,7 @@ async function pullOrSyncWithGoogleDrive() {
 
   try {
     onSyncStatusChange('同步中…');
-    const res = await fetch(`${CLOUD_WORKER_BASE}/api/drive/state`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error(await readApiError(res));
-    const data = await res.json();
-    const remoteState = data?.state || null;
+    const remoteState = await fetchRemoteState(token);
 
     const localHasData =
       local.experiences.length > 0 ||
@@ -170,23 +289,15 @@ async function pullOrSyncWithGoogleDrive() {
     const localTime = local.meta?.updatedAt || '';
     const lastSyncTime = local.meta?.lastSyncAt || '';
     const remoteTime = remoteState?.meta?.updatedAt || '';
-    const hasUnsyncedLocal = localHasData && localTime && (!lastSyncTime || localTime > lastSyncTime);
+    const hasPendingMutations =
+      Boolean(local.meta?.forceOverwrite) ||
+      (local.meta?.dirtyIds?.length || 0) > 0 ||
+      (local.meta?.deletedIds?.length || 0) > 0;
+    const hasUnsyncedLocal =
+      hasPendingMutations || (localHasData && localTime && (!lastSyncTime || localTime > lastSyncTime));
 
-    const mergeById = (remoteArr = [], localArr = []) => {
-      const map = new Map();
-      for (const item of remoteArr) {
-        if (item?.id) map.set(item.id, item);
-      }
-      for (const item of localArr) {
-        if (item?.id && !map.has(item.id) && (!lastSyncTime || (item.created_at || '') > lastSyncTime)) {
-          map.set(item.id, item);
-        }
-      }
-      return Array.from(map.values()).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-    };
-
-    if (remoteState && remoteHasData && (!localHasData || remoteTime > localTime)) {
-      const merged = {
+    if (!hasUnsyncedLocal && remoteState && remoteHasData && (!localHasData || remoteTime > localTime)) {
+      const pulled = {
         ...createEmptyState(),
         ...remoteState,
         meta: { ...(remoteState.meta || {}), lastSyncAt: new Date().toISOString() },
@@ -196,27 +307,22 @@ async function pullOrSyncWithGoogleDrive() {
           googleEmail: local.settings.googleEmail
         }
       };
-      if (hasUnsyncedLocal) {
-        merged.experiences = mergeById(remoteState.experiences, local.experiences);
-        merged.thoughts = mergeById(remoteState.thoughts, local.thoughts);
-        merged.habits = mergeById(remoteState.habits, local.habits);
-        merged.principles = mergeById(remoteState.principles, local.principles);
-        merged.goals = mergeById(remoteState.goals, local.goals);
-        merged.beliefs = mergeById(remoteState.beliefs, local.beliefs);
-      }
-      saveState(merged, { skipSync: !hasUnsyncedLocal });
-      onSyncStatusChange(hasUnsyncedLocal ? '已合并同步' : '已从 Google Drive 拉取');
-      return { synced: true, direction: 'pull', state: merged };
+      delete pulled.meta.dirtyIds;
+      delete pulled.meta.deletedIds;
+      delete pulled.meta.forceOverwrite;
+      saveState(pulled, { skipSync: true });
+      onSyncStatusChange('已从 Google Drive 拉取');
+      return { synced: true, direction: 'pull', state: pulled };
     }
 
-    if (remoteState && remoteTime && remoteTime === localTime) {
+    if (!hasUnsyncedLocal && remoteState && remoteTime && remoteTime === localTime) {
       local.meta.lastSyncAt = new Date().toISOString();
       saveState(local, { skipSync: true });
       onSyncStatusChange('已是最新');
       return { synced: true, direction: 'noop', state: local };
     }
 
-    const pushed = await pushStateToGoogleDrive();
+    const pushed = await pushStateToGoogleDrive(remoteState);
     return { synced: true, direction: 'push', state: pushed || local };
   } finally {
     isPullingDrive = false;
@@ -232,6 +338,7 @@ export const LocalEngine = {
     const state = loadState();
     if (Array.isArray(state[collection])) {
       state[collection] = state[collection].filter(x => x.id !== id);
+      markDeleted(state, id);
       saveState(state);
     }
     return { state };
@@ -246,6 +353,7 @@ export const LocalEngine = {
       if (r) {
         r.time_str = trimmed.slice(0, 5);
         state.routine.sort((a, b) => a.time_str.localeCompare(b.time_str));
+        markDirty(state, id);
         saveState(state);
       }
       return { state };
@@ -257,6 +365,7 @@ export const LocalEngine = {
       else if (collection === 'thoughts') item.text = trimmed;
       else if (collection === 'routine') item.title = trimmed;
       else if (collection === 'weeklyDone') item.text = trimmed;
+      markDirty(state, id);
       saveState(state);
     }
     return { state };
@@ -272,6 +381,7 @@ export const LocalEngine = {
     if (detail) {
       if (collection === 'experiences') detail.summary = trimmed;
       else detail.text = trimmed;
+      markDirty(state, parentId);
       saveState(state);
     }
     return { state };
@@ -288,6 +398,7 @@ export const LocalEngine = {
     parent.details = parent.details.filter(d => d.id !== detailId);
     if (parent.details.length === 0) {
       state[collection].splice(parentIdx, 1);
+      markDeleted(state, parentId);
     } else if (parent.details.length === 1) {
       const only = parent.details[0];
       if (collection === 'experiences') {
@@ -302,10 +413,12 @@ export const LocalEngine = {
       if (only.created_at) parent.created_at = only.created_at;
       delete parent.details;
       delete parent.started_at;
+      markDirty(state, parentId);
     } else {
       parent.details.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
       parent.started_at = parent.details[0].created_at || parent.started_at;
       parent.created_at = parent.details[parent.details.length - 1].created_at || parent.created_at;
+      markDirty(state, parentId);
     }
 
     saveState(state);
@@ -314,6 +427,10 @@ export const LocalEngine = {
 
   setSyncListener(fn) {
     onSyncStatusChange = typeof fn === 'function' ? fn : () => {};
+  },
+
+  setStateListener(fn) {
+    onStateUpdated = typeof fn === 'function' ? fn : () => {};
   },
 
   setGoogleDriveSession({ token, email }) {
@@ -344,6 +461,7 @@ export const LocalEngine = {
     const prevSettings = loadState().settings;
     const fresh = createEmptyState();
     fresh.settings = prevSettings;
+    fresh.meta.forceOverwrite = true;
     saveState(fresh);
     return { state: fresh };
   },
@@ -354,6 +472,7 @@ export const LocalEngine = {
     const merged = {
       ...createEmptyState(),
       ...parsed,
+      meta: { ...(parsed.meta || {}), forceOverwrite: true },
       settings: {
         googleDriveToken: current.settings.googleDriveToken || '',
         googleEmail: current.settings.googleEmail || ''

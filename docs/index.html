@@ -147,7 +147,7 @@
             </svg>
             使用 Google 登录
           </button>
-          <div class="muted text-xs" style="line-height:1.55;">数据 100% 存于你自己的 Google Drive 专属空间，云端零数据库留存；登录后自动生成你的专属 MCP 连接。</div>
+          <div class="muted text-xs" style="line-height:1.55;">数据 100% 存于你 Google Drive 的 Almanac 文件夹中，随时可见可导出；登录后自动生成你的专属 MCP 连接。</div>
         </div>
 
         <div id="gd-signed-in" class="gd-connected-box hidden">
@@ -182,24 +182,6 @@
           <span class="muted text-xs">数据清理</span>
           <button class="link-btn danger-text" onclick="resetDatabase()">清空全部数据</button>
         </div>
-
-        <div class="hairline"></div>
-
-        <details class="adv-details">
-          <summary>高级：GitHub 私有 Gist 同步</summary>
-          <div class="adv-body">
-            <label class="field">
-              <input id="set-github-token" type="password" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填入仅含 gist 权限的 GitHub Token" />
-            </label>
-            <div class="row-between">
-              <span id="sync-status-label" class="muted text-xs">未开启 Gist 同步</span>
-              <div class="row-gap">
-                <button class="link-btn" onclick="saveSettings()">保存</button>
-                <button id="btn-sync-now" class="link-btn" style="color:var(--accent);" onclick="triggerManualSync()">立即同步</button>
-              </div>
-            </div>
-          </div>
-        </details>
       </div>
     </div>
   </div>

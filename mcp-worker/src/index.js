@@ -114,7 +114,7 @@ async function handleGoogleOAuthStart(url, env) {
   authUrl.searchParams.set('response_type', 'code');
   authUrl.searchParams.set(
     'scope',
-    'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email'
+    'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email'
   );
   authUrl.searchParams.set('access_type', 'offline');
   authUrl.searchParams.set('prompt', 'consent');
@@ -158,9 +158,9 @@ async function handleGoogleOAuthCallback(url, env) {
   if (!tokenData.refresh_token) {
     return Response.redirect(`${pwaRedirect}#gd_error=missing_refresh_token`, 302);
   }
-  if (!String(tokenData.scope || '').includes('drive.appdata')) {
+  if (!String(tokenData.scope || '').includes('drive.file')) {
     return Response.redirect(
-      `${pwaRedirect}#gd_error=${encodeURIComponent('请勾选允许访问 Google Drive 专属空间权限后再点继续')}`,
+      `${pwaRedirect}#gd_error=${encodeURIComponent('请勾选允许访问 Google Drive 文件权限后再点继续')}`,
       302
     );
   }

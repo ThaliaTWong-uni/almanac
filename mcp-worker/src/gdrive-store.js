@@ -3,6 +3,7 @@
 
 import { createEmptyState } from './gist-store.js';
 
+const DRIVE_FOLDER_NAME = 'Almanac';
 const DRIVE_FILENAME = 'almanac-data.json';
 
 function sanitizeState(state) {
@@ -45,10 +46,49 @@ export async function refreshGoogleAccessToken(env, refreshToken) {
   return data.access_token;
 }
 
+async function findOrCreateAlmanacFolder(accessToken) {
+  const q = encodeURIComponent(
+    `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+  );
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`查询 Google Drive 失败（HTTP ${res.status}）${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
+  }
+  const data = await res.json();
+  if (Array.isArray(data.files) && data.files.length > 0) {
+    return data.files[0].id;
+  }
+
+  const createRes = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=UTF-8'
+    },
+    body: JSON.stringify({
+      name: DRIVE_FOLDER_NAME,
+      mimeType: 'application/vnd.google-apps.folder'
+    })
+  });
+  if (!createRes.ok) {
+    const errBody = await createRes.text().catch(() => '');
+    throw new Error(`创建 Almanac 文件夹失败（HTTP ${createRes.status}）${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
+  }
+  const created = await createRes.json();
+  return created.id;
+}
+
 async function findOrCreateAppDataFile(accessToken) {
-  const q = encodeURIComponent(`name='${DRIVE_FILENAME}' and trashed=false`);
+  const folderId = await findOrCreateAlmanacFolder(accessToken);
+  const q = encodeURIComponent(
+    `name='${DRIVE_FILENAME}' and '${folderId}' in parents and trashed=false`
+  );
   const listRes = await fetch(
-    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)&pageSize=5`,
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=5`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!listRes.ok) {
@@ -60,9 +100,9 @@ async function findOrCreateAppDataFile(accessToken) {
     return listData.files[0].id;
   }
 
-  // Create initial almanac-data.json inside appDataFolder via multipart upload
+  // Create visible Almanac/almanac-data.json in user's My Drive
   const boundary = 'almanac_boundary_' + Math.random().toString(36).slice(2, 10);
-  const metadata = JSON.stringify({ name: DRIVE_FILENAME, parents: ['appDataFolder'] });
+  const metadata = JSON.stringify({ name: DRIVE_FILENAME, parents: [folderId] });
   const initialJson = JSON.stringify(sanitizeState(createEmptyState()), null, 2);
   const multipartBody =
     `--${boundary}\r\n` +

@@ -27,6 +27,12 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
+function cleanDisplayText(str) {
+  const s = String(str ?? '').trim();
+  if (/\.\.$|……$/.test(s)) return s;
+  return s.replace(/[。．.]+$/, '');
+}
+
 function toast(msg) {
   const c = document.getElementById('toast-container');
   const el = document.createElement('div');
@@ -416,7 +422,7 @@ function renderMirror() {
           const dotCls =
             (it.kind === 'experience' ? `exp exp-${it.catKey || 'life'}` : `thought thought-${it.valence || 'neutral'}`) +
             (isThread ? ' is-thread' : '');
-          const textHtml = `<div class="dual-entry-text${isThread ? ' is-summary' : ''}" onclick="startInlineEdit(this,'${col}','${it.id}')">${esc(it.text)}</div>`;
+          const textHtml = `<div class="dual-entry-text${isThread ? ' is-summary' : ''}" onclick="startInlineEdit(this,'${col}','${it.id}')">${esc(cleanDisplayText(it.text))}</div>`;
 
           let threadMetaExtra = '';
           let submenuHtml = '';
@@ -447,7 +453,7 @@ function renderMirror() {
                 const dTime = extractHHMM(d.created_at, d.occurred_at);
                 const dSwipeAction = `<div class="swipe-actions"><button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">${TRASH_SVG}</button></div>`;
                 return `<div class="swipe-wrap thread-detail-swipe">${dSwipeAction}<div class="thread-detail-row"><span class="thread-detail-dot ${dDotCls}" ${colorTipAttrs(dInfo.label, dInfo.color)}></span><div class="thread-detail-body"><div class="thread-detail-text" onclick="event.stopPropagation();startDetailEdit(this,'${col}','${it.id}','${d.id}')">${esc(
-                  dText
+                  cleanDisplayText(dText)
                 )}</div><div class="thread-detail-meta"><span>${esc(
                   dTime
                 )}</span><button type="button" class="link-btn thread-detail-del" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">删除</button></div></div></div></div>`;
@@ -509,7 +515,7 @@ function renderMirror() {
         <div class="routine-item">
           <div class="routine-left">
             <span class="routine-time" onclick="startInlineEdit(this,'routine_time','${r.id}')">${esc(r.time_str)}</span>
-            <span class="routine-title" onclick="startInlineEdit(this,'routine','${r.id}')">${esc(r.title)}</span>
+            <span class="routine-title" onclick="startInlineEdit(this,'routine','${r.id}')">${esc(cleanDisplayText(r.title))}</span>
           </div>
           <div class="routine-actions">
             <button class="link-btn danger-text" onclick="deleteItem('routine','${r.id}')">删除</button>
@@ -567,7 +573,7 @@ function renderMirror() {
               <button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('weeklyDone','${d.id}')">${TRASH_SVG}</button>
             </div>
             <div class="routine-item done-group-row">
-              <span class="routine-title" onclick="startInlineEdit(this,'weeklyDone','${d.id}')">${esc(d.text)}</span>
+              <span class="routine-title" onclick="startInlineEdit(this,'weeklyDone','${d.id}')">${esc(cleanDisplayText(d.text))}</span>
               <div class="routine-actions">
                 <button class="link-btn danger-text" onclick="deleteItem('weeklyDone','${d.id}')">删除</button>
               </div>

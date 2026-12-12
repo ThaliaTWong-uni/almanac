@@ -962,11 +962,14 @@ async function copyMcpUrl() {
     await navigator.clipboard.writeText(url);
     const btn = document.getElementById('btn-copy-mcp');
     if (btn) {
-      const orig = btn.textContent;
-      btn.textContent = '已复制，粘贴到 Claude / ChatGPT 连接器即可 ✓';
-      setTimeout(() => (btn.textContent = orig), 2200);
+      btn.textContent = '✓ 已复制';
+      btn.classList.add('copied');
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.textContent = '复制私有 MCP 链接';
+        btn.classList.remove('copied');
+      }, 1600);
     }
-    toast('已复制私有 MCP 链接');
   } catch {
     prompt('复制下方你的私有 MCP 链接：', url);
   }

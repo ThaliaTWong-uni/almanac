@@ -1719,3 +1719,8 @@ body {
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+.btn-accent.copied {
+  background: var(--exp-life);
+  transition: background 0.18s ease;
+}

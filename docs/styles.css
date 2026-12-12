@@ -1002,6 +1002,28 @@ body {
   flex-shrink: 0;
 }
 
+[data-color-tip] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+  .axis-dot::after {
+    inset: -10px;
+  }
+  .axis-dot:active {
+    transform: scale(1.25);
+  }
+  .entry-color-bar {
+    width: 12px;
+  }
+  .thread-detail-dot::after,
+  .done-domain-dot::after,
+  .done-bead::after,
+  .evo-step-dot::after {
+    inset: -8px;
+  }
+}
+
 .dual-entry-text {
   font-size: 13.5px;
   line-height: 1.6;

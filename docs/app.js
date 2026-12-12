@@ -992,9 +992,8 @@ let handledOAuthCallback = false;
 
 renderAll();
 
-// Floating category tooltip on hover for colored dots and vertical bars
+// Floating category tooltip on hover (desktop) & tap (mobile) for colored dots and vertical bars
 (() => {
-  if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
   const tip = document.createElement('div');
   tip.id = 'color-tooltip';
   tip.className = 'color-tooltip';
@@ -1005,17 +1004,19 @@ renderAll();
   const tipDot = tip.querySelector('.color-tip-dot');
   const tipText = tip.querySelector('.color-tip-text');
   let activeEl = null;
+  let hideTimer = null;
 
-  function positionTip(el, clientY) {
+  function positionTip(el, clientY, isTouch = false) {
     const rect = el.getBoundingClientRect();
     const isBar = el.dataset.colorBar === '1' && rect.height > 22;
+    const offset = isTouch ? 18 : 10;
     let x = rect.left + rect.width / 2;
-    let y = isBar && typeof clientY === 'number' ? clientY - 12 : rect.top - 9;
+    let y = isBar && typeof clientY === 'number' ? clientY - offset : rect.top - offset;
     let below = false;
 
-    if (y < 38) {
+    if (y < 42) {
       below = true;
-      y = isBar && typeof clientY === 'number' ? clientY + 18 : rect.bottom + 9;
+      y = isBar && typeof clientY === 'number' ? clientY + offset + 6 : rect.bottom + offset;
     }
 
     const pad = 12;
@@ -1027,49 +1028,73 @@ renderAll();
     tip.classList.toggle('below', below);
   }
 
-  function showTip(el, e) {
+  function showTip(el, e, isTouch = false) {
     const label = el.dataset.colorTip;
     if (!label) return;
+    clearTimeout(hideTimer);
     activeEl = el;
     tipText.textContent = label;
     tipDot.style.background = el.dataset.colorVar || 'var(--muted)';
     tip.classList.add('visible');
-    positionTip(el, e?.clientY);
+    positionTip(el, e?.clientY, isTouch);
+    if (isTouch) {
+      hideTimer = setTimeout(hideTip, 1600);
+    }
   }
 
   function hideTip() {
+    clearTimeout(hideTimer);
+    hideTimer = null;
     activeEl = null;
     tip.classList.remove('visible');
   }
 
-  document.addEventListener('mouseover', e => {
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
     const target = e.target.closest?.('[data-color-tip]');
     if (target) {
-      showTip(target, e);
+      showTip(target, e, false);
     } else if (activeEl) {
       hideTip();
     }
   });
 
-  document.addEventListener('mousemove', e => {
-    if (!activeEl) return;
+  document.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || !activeEl) return;
     if (!activeEl.isConnected) {
       hideTip();
       return;
     }
     if (activeEl.dataset.colorBar === '1') {
-      positionTip(activeEl, e.clientY);
+      positionTip(activeEl, e.clientY, false);
     }
   });
 
-  document.addEventListener('mouseout', e => {
-    if (!activeEl) return;
+  document.addEventListener('pointerout', e => {
+    if (e.pointerType !== 'mouse' || !activeEl) return;
     const to = e.relatedTarget?.closest?.('[data-color-tip]');
     if (!to) hideTip();
   });
 
+  document.addEventListener('click', e => {
+    const target = e.target.closest?.('[data-color-tip]');
+    if (!target) return;
+    if (window.matchMedia && !window.matchMedia('(hover: none)').matches) return;
+    if (!target.classList.contains('arc-dot')) {
+      e.stopPropagation();
+    }
+    if (activeEl === target && tip.classList.contains('visible')) {
+      hideTip();
+    } else {
+      showTip(target, e, true);
+    }
+  });
+
   window.addEventListener('scroll', hideTip, { passive: true });
-  document.addEventListener('pointerdown', hideTip, { passive: true });
+  document.addEventListener('pointerdown', e => {
+    if (!activeEl) return;
+    if (!e.target.closest?.('[data-color-tip]')) hideTip();
+  }, { passive: true });
 })();
 
 // Quietly sync from Google Drive on startup & whenever returning to the app

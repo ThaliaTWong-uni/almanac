@@ -2,39 +2,76 @@
 
 极简个人生活记录与认知演化系统。
 
-人不会想把同一件事聊两遍。Almanac 作为 MCP 挂载在你日常使用的顶级大模型背后，平时正常聊天时静默沉淀经历与思绪，定期由模型自动汇总周期推进，并在极简 PWA 中随时回看。
+人不会想把同一件事聊两遍。Almanac 作为远程 MCP 挂载在你日常使用的顶级大模型背后，正常聊天时静默沉淀经历与思绪，定期自动汇总本周推进与日常节律，并在极简 PWA 中随时回看。
 
-在线阅读器：https://thaliatwong-uni.github.io/almanac/
+在线使用：https://thaliatwong-uni.github.io/almanac/
 
-## 结构
+## 三屏结构
 
 - **镜像**：双轨时间轴，左列经历、右列思绪。经历按领域配色，思绪按情绪区分；点击表头切换单轨专注，轻触原地编辑，左滑删除。
 - **周期**：顶部领域能量条配合同色图点展示本周推进，下方沉淀稳定的日常节律。
 - **演化**：追踪习惯、原则、目标与信念的长期版本演进，每条附带原话出处。
 
-## 数据流
+## 隐私与零数据库架构
 
 ```text
-Antigravity / Claude / ChatGPT ──▶ almanac-mcp ──▶ GitHub Secret Gist ──▶ Almanac PWA
+Antigravity / ChatGPT / Claude ──▶ 无状态 MCP 网关 ──▶ 你的 Google Drive ──▶ Almanac PWA
 ```
 
-本仓库仅含空壳代码，不含任何个人数据或密钥。每位用户使用自己的 GitHub Token 与私有 Gist，彼此完全隔离。
+Almanac 云端不设任何用户数据库。所有记录 100% 保存在你自己 Google Drive 的 `Almanac/almanac-data.json` 文件中，随时可见、可下载、可带走，绝不被任何一家 AI 平台锁定。
 
 ## 快速开始
 
-### 1. 打开阅读器
+### 1. 登录并获取专属连接
 
-访问 https://thaliatwong-uni.github.io/almanac/，在右上角设置中填入仅含 `gist` 权限的 GitHub Classic Token 即可同步。iPhone 可通过 Safari 添加到主屏幕作为独立 App 使用。
+1. 打开 https://thaliatwong-uni.github.io/almanac/，iPhone 可通过 Safari 添加到主屏幕作为独立 App 使用。
+2. 点击右上角设置，选择「使用 Google 登录」并勾选允许访问 Google Drive 文件权限。
+3. 登录后点击「复制我的专属 MCP 连接」。
 
-### 2. 挂载 MCP
+### 2. 接入你常用的 AI
 
-- **本机零依赖版**：需要 Node.js 24+，无需安装依赖或部署云服务，直接配置指向 `mcp-server/index.js`，详见 [mcp-server/README.md](./mcp-server/README.md)。
-- **云端 24/7 版**：使用自己的 Cloudflare 免费账号部署 `mcp-worker/`，支持电脑关机后从手机端远程写入，详见 [mcp-worker/README.md](./mcp-worker/README.md)。
+#### Antigravity · 免费可用
 
-## 目录
+1. 打开 `~/.gemini/config/mcp_config.json`，加入以下配置并重启或新开对话：
+
+```json
+{
+  "mcpServers": {
+    "almanac": {
+      "url": "你的专属 MCP 连接"
+    }
+  }
+}
+```
+
+2. 如需日常聊天自动静默记录，在 `~/.gemini/config/rules/almanac.md` 写入下方触发规则，首次调用 `log_mirror_entry` 时允许自动执行即可。
+3. 如需每天定时自动汇总，可在 Antigravity 中输入 `/automation`，创建每日定时任务调用 `read_mirror_timeline` 与 `update_mirror_summary`。
+
+#### ChatGPT · 需 Plus 及以上
+
+网页端进入 Settings → Apps & Connectors → Advanced 开启 Developer mode，返回新建连接器：名称填 `Almanac`，URL 粘贴你的专属连接，Authentication 选 No authentication 保存，手机端 App 自动同步。
+
+#### Claude · 需 Pro 及以上
+
+进入 Settings → Connectors → Add custom connector，名称填 `Almanac`，粘贴你的专属连接保存，手机端 App 自动同步。
+
+### 3. 触发规则模板
+
+将以下内容粘贴至 ChatGPT / Claude 的自定义指令，或写入 Antigravity 的 `~/.gemini/config/rules/almanac.md`：
+
+```text
+我挂载了名为 Almanac 的个人历书 MCP 工具：
+1. 聊到我真实发生的经历时，调用 log_mirror_entry 记为 experience 并归类；表达个人偏好、有分量的思考或明显情绪波动时，记为 thought 并标注情绪底色。正文保持客观白描，不夹带评语。
+2. 写代码、查资料、问客观知识或纯寒暄时，绝不调用。
+3. 习惯、原则、目标与信念仅在我复盘并明确确认后调用 record_evolution_shift；收到周期哨兵提醒时，顺手刷新本周推进与日常节律。
+```
+
+## 目录与自托管
 
 ```text
 ├── docs/        # 静态 PWA 前端
-├── mcp-server/  # 本地 Stdio MCP
-└── mcp-worker/  # Cloudflare Workers 远程 MCP
+├── mcp-worker/  # Cloudflare Workers 无状态远程 MCP 网关
+└── mcp-server/  # 零依赖 Node.js 本地 Stdio MCP
 ```
+
+开发者也可基于 `mcp-worker/` 或 `mcp-server/` 自行部署独立实例，详见各自目录内的说明文档。

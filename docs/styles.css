@@ -1714,3 +1714,8 @@ body {
   flex-direction: column;
   gap: 8px;
 }
+
+.link-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

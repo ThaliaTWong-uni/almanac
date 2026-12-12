@@ -158,6 +158,12 @@ async function handleGoogleOAuthCallback(url, env) {
   if (!tokenData.refresh_token) {
     return Response.redirect(`${pwaRedirect}#gd_error=missing_refresh_token`, 302);
   }
+  if (!String(tokenData.scope || '').includes('drive.appdata')) {
+    return Response.redirect(
+      `${pwaRedirect}#gd_error=${encodeURIComponent('请勾选允许访问 Google Drive 专属空间权限后再点继续')}`,
+      302
+    );
+  }
 
   let email = '';
   if (tokenData.access_token) {

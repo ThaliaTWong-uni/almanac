@@ -333,7 +333,7 @@ function renderMirror() {
       catKey: getExpCategoryKey(e.category),
       meta: e.occurred_at,
       startedAt: e.started_at || '',
-      details: Array.isArray(e.details) && e.details.length > 1 ? e.details : null,
+      details: Array.isArray(e.details) && e.details.length > 0 ? e.details : null,
       dayBucket: getDayBucket(e.created_at),
       monthKey: getItemMonthKey(e.created_at),
       sortKey: e.created_at || ''
@@ -345,7 +345,7 @@ function renderMirror() {
       valence: getThoughtValence(t),
       meta: formatLocalTime(t.created_at),
       startedAt: t.started_at || '',
-      details: Array.isArray(t.details) && t.details.length > 1 ? t.details : null,
+      details: Array.isArray(t.details) && t.details.length > 0 ? t.details : null,
       dayBucket: getDayBucket(t.created_at),
       monthKey: getItemMonthKey(t.created_at),
       sortKey: t.created_at || ''
@@ -399,7 +399,7 @@ function renderMirror() {
     ? visible
         .map(it => {
           const col = it.kind === 'experience' ? 'experiences' : 'thoughts';
-          const isThread = Boolean(it.details && it.details.length > 1);
+          const isThread = Boolean(it.details && it.details.length > 0);
           const isThreadOpen = isThread && expandedThreads.has(it.id);
           const delBtn = `<button class="link-btn dual-entry-del" onclick="event.stopPropagation();deleteItem('${col}','${it.id}')">删除</button>`;
           const swipeAction = `<div class="swipe-actions"><button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteItem('${col}','${it.id}')">${TRASH_SVG}</button></div>`;
@@ -422,7 +422,7 @@ function renderMirror() {
           let submenuHtml = '';
           if (isThread) {
             const arcDotsHtml =
-              it.kind === 'thought'
+              it.kind === 'thought' && it.details.length > 1
                 ? `<span class="thread-arc-dots" onclick="event.stopPropagation();toggleThread('${it.id}')">${it.details
                     .map(d => {
                       const dInfo = getThoughtValenceInfo(d);

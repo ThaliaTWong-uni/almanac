@@ -397,29 +397,17 @@ export const LocalEngine = {
 
     parent.details = parent.details.filter(d => d.id !== detailId);
     if (parent.details.length === 0) {
-      state[collection].splice(parentIdx, 1);
-      markDeleted(state, parentId);
-    } else if (parent.details.length === 1) {
-      const only = parent.details[0];
-      if (collection === 'experiences') {
-        parent.summary = only.summary || parent.summary;
-        if (only.category) parent.category = only.category;
-        if (only.occurred_at) parent.occurred_at = only.occurred_at;
-      } else {
-        parent.text = only.text || parent.text;
-        if (only.valence) parent.valence = only.valence;
-        if (only.tag) parent.tag = only.tag;
-      }
-      if (only.created_at) parent.created_at = only.created_at;
       delete parent.details;
       delete parent.started_at;
-      markDirty(state, parentId);
     } else {
       parent.details.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
-      parent.started_at = parent.details[0].created_at || parent.started_at;
-      parent.created_at = parent.details[parent.details.length - 1].created_at || parent.created_at;
-      markDirty(state, parentId);
+      if (parent.details.length > 1) {
+        parent.started_at = parent.details[0].created_at || parent.started_at;
+      } else {
+        delete parent.started_at;
+      }
     }
+    markDirty(state, parentId);
 
     saveState(state);
     return { state };

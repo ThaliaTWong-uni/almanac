@@ -136,16 +136,31 @@
         <button class="icon-btn" onclick="closeSettingsModal()">✕</button>
       </div>
       <div class="form-stack">
-        <label class="field">
-          <span>GitHub 私有 Gist 云同步</span>
-          <input id="set-github-token" type="password" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填入仅含 gist 权限的 GitHub Token" />
-        </label>
-        <div class="row-between">
-          <span id="sync-status-label" class="muted text-xs">未开启云同步</span>
-          <button id="btn-sync-now" class="link-btn" style="color:var(--accent);" onclick="triggerManualSync()">立即同步</button>
+        <!-- Google Drive One-Click Sync (Zero-DB Stateless) -->
+        <div id="gd-signed-out" class="gd-section">
+          <button class="google-login-btn" onclick="startGoogleLogin()">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.7 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.6c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.6-5.2 3.6-8.8z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10 0 12s.4 3.8 1.2 5.4l4-3.1z"/>
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.4.6 4.6 1.8l3.5-3.5C18 1.1 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/>
+            </svg>
+            使用 Google 登录
+          </button>
+          <div class="muted text-xs" style="line-height:1.55;">数据 100% 存于你自己的 Google Drive 专属空间，云端零数据库留存；登录后自动生成你的专属 MCP 连接。</div>
         </div>
 
-        <button class="btn-accent" onclick="saveSettings()">保存设置</button>
+        <div id="gd-signed-in" class="gd-connected-box hidden">
+          <div class="row-between">
+            <span class="gd-email-row"><span class="gd-status-dot"></span><strong id="gd-email-label"></strong></span>
+            <button class="link-btn" onclick="disconnectGoogleDrive()">断开</button>
+          </div>
+          <div class="row-between">
+            <span id="gd-sync-label" class="muted text-xs">已连接 Google Drive</span>
+            <button class="link-btn" style="color:var(--accent);" onclick="triggerManualSync()">立即同步</button>
+          </div>
+          <button id="btn-copy-mcp" class="btn-accent" onclick="copyMcpUrl()">复制我的专属 MCP 连接</button>
+        </div>
 
         <div class="hairline"></div>
 
@@ -167,6 +182,24 @@
           <span class="muted text-xs">数据清理</span>
           <button class="link-btn danger-text" onclick="resetDatabase()">清空全部数据</button>
         </div>
+
+        <div class="hairline"></div>
+
+        <details class="adv-details">
+          <summary>高级：GitHub 私有 Gist 同步</summary>
+          <div class="adv-body">
+            <label class="field">
+              <input id="set-github-token" type="password" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填入仅含 gist 权限的 GitHub Token" />
+            </label>
+            <div class="row-between">
+              <span id="sync-status-label" class="muted text-xs">未开启 Gist 同步</span>
+              <div class="row-gap">
+                <button class="link-btn" onclick="saveSettings()">保存</button>
+                <button id="btn-sync-now" class="link-btn" style="color:var(--accent);" onclick="triggerManualSync()">立即同步</button>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>

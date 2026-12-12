@@ -70,7 +70,9 @@ function createEmptyState() {
       apiModel: 'deepseek-flash',
       apiKey: '',
       githubToken: '',
-      gistId: ''
+      gistId: '',
+      googleDriveToken: '',
+      googleEmail: ''
     }
   };
 }
@@ -102,6 +104,7 @@ function loadState() {
   }
 }
 
+const CLOUD_WORKER_BASE = 'https://almanac-mcp.thalia-almanac.workers.dev';
 const GIST_FILENAME = 'meridian-cloud-data.json';
 let syncTimer = null;
 let isPushingToGist = false;
@@ -127,7 +130,12 @@ function saveState(state, { skipSync = false } = {}) {
     state.meta = { ...(state.meta || {}), updatedAt: new Date().toISOString() };
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  if (!skipSync && cleanToken(state.settings?.githubToken)) {
+  if (!skipSync && cleanToken(state.settings?.googleDriveToken)) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      pushStateToGoogleDrive().catch(() => {});
+    }, 4000);
+  } else if (!skipSync && cleanToken(state.settings?.githubToken)) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
       pushStateToGist().catch(() => {});
@@ -145,12 +153,144 @@ function buildCloudPayload(state) {
         apiModel: state.settings.apiModel,
         apiKey: '',
         githubToken: '',
-        gistId: ''
+        gistId: '',
+        googleDriveToken: '',
+        googleEmail: ''
       }
     },
     null,
     2
   );
+}
+
+async function pushStateToGoogleDrive() {
+  const state = loadState();
+  const token = cleanToken(state.settings?.googleDriveToken);
+  if (!token) return null;
+
+  if (isPushingToGist) {
+    needsAnotherPush = true;
+    return null;
+  }
+
+  isPushingToGist = true;
+  needsAnotherPush = false;
+  onSyncStatusChange('同步中…');
+  try {
+    const res = await fetch(`${CLOUD_WORKER_BASE}/api/drive/state`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: buildCloudPayload(state)
+    });
+    if (!res.ok) throw new Error(await readGhError(res));
+
+    const syncTime = new Date().toISOString();
+    const latest = loadState();
+    latest.meta.lastSyncAt = syncTime;
+    saveState(latest, { skipSync: true });
+    onSyncStatusChange('已同步至 Google Drive');
+    return latest;
+  } catch (err) {
+    onSyncStatusChange(`同步失败: ${err.message}`);
+    throw err;
+  } finally {
+    isPushingToGist = false;
+    if (needsAnotherPush) {
+      needsAnotherPush = false;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        pushStateToGoogleDrive().catch(() => {});
+      }, 4000);
+    }
+  }
+}
+
+async function pullOrSyncWithGoogleDrive() {
+  const local = loadState();
+  const token = cleanToken(local.settings?.googleDriveToken);
+  if (!token) return { synced: false, state: local };
+
+  onSyncStatusChange('同步中…');
+  const res = await fetch(`${CLOUD_WORKER_BASE}/api/drive/state`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) throw new Error(await readGhError(res));
+  const data = await res.json();
+  const remoteState = data?.state || null;
+
+  const localHasData =
+    local.chatMessages.length > 0 ||
+    local.experiences.length > 0 ||
+    local.thoughts.length > 0 ||
+    local.beliefs.length > 0 ||
+    local.goals.length > 0;
+  const remoteHasData = Boolean(
+    remoteState &&
+      ((remoteState.experiences?.length || 0) > 0 ||
+        (remoteState.thoughts?.length || 0) > 0 ||
+        (remoteState.beliefs?.length || 0) > 0 ||
+        (remoteState.goals?.length || 0) > 0 ||
+        (remoteState.weeklyDone?.length || 0) > 0)
+  );
+  const localTime = local.meta?.updatedAt || '';
+  const lastSyncTime = local.meta?.lastSyncAt || '';
+  const remoteTime = remoteState?.meta?.updatedAt || '';
+  const hasUnsyncedLocal = localHasData && localTime && (!lastSyncTime || localTime > lastSyncTime);
+
+  const mergeById = (remoteArr = [], localArr = []) => {
+    const map = new Map();
+    for (const item of remoteArr) {
+      if (item?.id) map.set(item.id, item);
+    }
+    for (const item of localArr) {
+      if (item?.id && !map.has(item.id) && (!lastSyncTime || (item.created_at || '') > lastSyncTime)) {
+        map.set(item.id, item);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  };
+
+  if (remoteState && remoteHasData && (!localHasData || remoteTime > localTime)) {
+    const merged = {
+      ...createEmptyState(),
+      ...remoteState,
+      meta: { ...(remoteState.meta || {}), lastSyncAt: new Date().toISOString() },
+      settings: {
+        ...local.settings,
+        ...(remoteState.settings || {}),
+        apiKey: local.settings.apiKey,
+        githubToken: local.settings.githubToken,
+        gistId: local.settings.gistId,
+        googleDriveToken: token,
+        googleEmail: local.settings.googleEmail
+      }
+    };
+    if (hasUnsyncedLocal) {
+      merged.experiences = mergeById(remoteState.experiences, local.experiences);
+      merged.thoughts = mergeById(remoteState.thoughts, local.thoughts);
+      merged.habits = mergeById(remoteState.habits, local.habits);
+      merged.principles = mergeById(remoteState.principles, local.principles);
+      merged.goals = mergeById(remoteState.goals, local.goals);
+      merged.beliefs = mergeById(remoteState.beliefs, local.beliefs);
+      merged.chatMessages = mergeById(remoteState.chatMessages, local.chatMessages).reverse();
+    }
+    saveState(merged, { skipSync: !hasUnsyncedLocal });
+    onSyncStatusChange(hasUnsyncedLocal ? '已合并同步' : '已从 Google Drive 拉取');
+    return { synced: true, direction: 'pull', state: merged };
+  }
+
+  if (remoteState && remoteTime && remoteTime === localTime) {
+    local.meta.lastSyncAt = new Date().toISOString();
+    saveState(local, { skipSync: true });
+    onSyncStatusChange('已是最新');
+    return { synced: true, direction: 'noop', state: local };
+  }
+
+  const pushed = await pushStateToGoogleDrive();
+  return { synced: true, direction: 'push', state: pushed || local };
 }
 
 async function findOrCreateMeridianGist(token, state) {
@@ -1083,7 +1223,31 @@ export const LocalEngine = {
     onSyncStatusChange = typeof fn === 'function' ? fn : () => {};
   },
 
+  setGoogleDriveSession({ token, email }) {
+    const state = loadState();
+    state.settings.googleDriveToken = cleanToken(token);
+    state.settings.googleEmail = String(email || '').trim();
+    saveState(state, { skipSync: true });
+    return { state };
+  },
+
+  disconnectGoogleDrive() {
+    const state = loadState();
+    state.settings.googleDriveToken = '';
+    state.settings.googleEmail = '';
+    saveState(state, { skipSync: true });
+    return { state };
+  },
+
+  getCloudWorkerBase() {
+    return CLOUD_WORKER_BASE;
+  },
+
   async syncNow() {
+    const local = loadState();
+    if (cleanToken(local.settings?.googleDriveToken)) {
+      return pullOrSyncWithGoogleDrive();
+    }
     return pullOrSyncWithGist();
   },
 

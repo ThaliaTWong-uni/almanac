@@ -909,6 +909,21 @@ function renderSettingsFields() {
   if (urlEl) urlEl.value = st.apiBaseUrl || 'https://api.deepseek.com';
   if (modelEl) modelEl.value = st.apiModel || 'deepseek-flash';
   if (keyEl) keyEl.placeholder = st.apiKey ? '已保存（留空则保持不变）' : '输入你的 DeepSeek / OpenAI API Key';
+  const gdOut = document.getElementById('gd-signed-out');
+  const gdIn = document.getElementById('gd-signed-in');
+  const gdEmail = document.getElementById('gd-email-label');
+  const gdLabel = document.getElementById('gd-sync-label');
+  if (gdOut && gdIn) {
+    const hasGd = Boolean(st.googleDriveToken);
+    gdOut.classList.toggle('hidden', hasGd);
+    gdIn.classList.toggle('hidden', !hasGd);
+    if (gdEmail) gdEmail.textContent = st.googleEmail || 'Google Drive 已连接';
+    if (gdLabel) {
+      gdLabel.textContent = appState.meta?.lastSyncAt
+        ? `已连接 Google Drive · 上次同步 ${formatLocalTime(appState.meta.lastSyncAt)}`
+        : '已连接 Google Drive';
+    }
+  }
   const ghInput = document.getElementById('set-github-token');
   if (ghInput) {
     ghInput.placeholder = st.githubToken ? '已连接私有 Gist（留空保持不变）' : '填入仅含 gist 权限的 GitHub Token';
@@ -916,12 +931,44 @@ function renderSettingsFields() {
   const syncLabel = document.getElementById('sync-status-label');
   if (syncLabel) {
     if (!st.githubToken) {
-      syncLabel.textContent = '未开启云同步';
+      syncLabel.textContent = '未开启 Gist 同步';
     } else if (appState.meta?.lastSyncAt) {
       syncLabel.textContent = `已连接 · 上次同步 ${formatLocalTime(appState.meta.lastSyncAt)}`;
     } else {
       syncLabel.textContent = '已填 Token · 点击立即同步';
     }
+  }
+}
+
+function startGoogleLogin() {
+  const base = LocalEngine.getCloudWorkerBase();
+  const redirect = encodeURIComponent(window.location.origin + window.location.pathname);
+  window.location.href = `${base}/auth/google/start?redirect=${redirect}`;
+}
+
+function disconnectGoogleDrive() {
+  if (!confirm('断开 Google Drive 连接？（你的云端数据不会删除，可随时重新登录）')) return;
+  const res = LocalEngine.disconnectGoogleDrive();
+  appState = res.state;
+  renderAll();
+  toast('已断开 Google Drive');
+}
+
+async function copyMcpUrl() {
+  const token = appState.settings?.googleDriveToken;
+  if (!token) return;
+  const url = `${LocalEngine.getCloudWorkerBase()}/mcp/${token}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    const btn = document.getElementById('btn-copy-mcp');
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = '已复制，粘贴到 Claude / ChatGPT 连接器即可 ✓';
+      setTimeout(() => (btn.textContent = orig), 2200);
+    }
+    toast('已复制专属 MCP 连接');
+  } catch {
+    prompt('复制下方你的专属 MCP 连接：', url);
   }
 }
 
@@ -959,19 +1006,21 @@ async function saveSettings() {
 }
 
 async function triggerManualSync() {
-  if (!appState.settings?.githubToken) {
-    toast('请先填入 GitHub Token 并保存');
+  if (!appState.settings?.googleDriveToken && !appState.settings?.githubToken) {
+    toast('请先登录 Google 或填入 GitHub Token');
     return;
   }
-  const label = document.getElementById('sync-status-label');
-  if (label) label.textContent = '正在与 GitHub 私有 Gist 同步…';
+  const label = appState.settings?.googleDriveToken
+    ? document.getElementById('gd-sync-label')
+    : document.getElementById('sync-status-label');
+  if (label) label.textContent = '正在同步…';
   try {
     const res = await LocalEngine.syncNow();
     if (res?.state) {
       appState = res.state;
       activeSessionId = appState.sessions?.[0]?.id || null;
       renderAll();
-      toast(res.direction === 'pull' ? '已从云端拉取最新数据' : '已同步到你的私有 Gist');
+      toast(res.direction === 'pull' ? '已从云端拉取最新数据' : '已同步至云端');
     }
   } catch (err) {
     if (label) label.textContent = `同步失败：${err.message}`;
@@ -1049,6 +1098,9 @@ Object.assign(window, {
   openSettingsModal,
   closeSettingsModal,
   saveSettings,
+  startGoogleLogin,
+  disconnectGoogleDrive,
+  copyMcpUrl,
   triggerManualSync,
   downloadMarkdown,
   downloadJson,
@@ -1063,8 +1115,30 @@ if ('serviceWorker' in navigator) {
 
 LocalEngine.setSyncListener(status => {
   const el = document.getElementById('sync-status-label');
+  const gdEl = document.getElementById('gd-sync-label');
   if (el && status) el.textContent = status;
+  if (gdEl && status) gdEl.textContent = status;
 });
+
+// Handle Google OAuth callback hash (#gd_token=...&gd_email=...)
+(() => {
+  const hash = window.location.hash || '';
+  if (!hash.includes('gd_token=') && !hash.includes('gd_error=')) return;
+  const params = new URLSearchParams(hash.slice(1));
+  const gdToken = params.get('gd_token');
+  const gdEmail = params.get('gd_email') || '';
+  const gdError = params.get('gd_error');
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  if (gdToken) {
+    const res = LocalEngine.setGoogleDriveSession({ token: gdToken, email: gdEmail });
+    appState = res.state;
+    renderAll();
+    openSettingsModal();
+    triggerManualSync();
+  } else if (gdError) {
+    toast(`Google 登录未完成：${gdError}`);
+  }
+})();
 
 // Touch swipe-left to reveal minimalist delete icon across Mirror & Cycle tabs
 (() => {
@@ -1112,7 +1186,7 @@ renderAll();
 let lastAutoPullAt = 0;
 
 function quietPullOnFocus() {
-  if (!appState.settings?.githubToken) return;
+  if (!appState.settings?.googleDriveToken && !appState.settings?.githubToken) return;
   const now = Date.now();
   if (now - lastAutoPullAt < 15000) return;
   lastAutoPullAt = now;

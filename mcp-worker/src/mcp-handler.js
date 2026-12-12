@@ -1,7 +1,5 @@
 // Almanac Remote MCP Handler (Streamable HTTP JSON-RPC 2.0)
 import {
-  readGistState,
-  writeGistState,
   genId,
   nowOccurredStr,
   currentWeekKey,
@@ -242,7 +240,7 @@ function getEvolutionSnapshot(state, domain = 'all') {
   return full;
 }
 
-async function handleToolCall(env, name, args = {}) {
+async function handleToolCall(store, name, args = {}) {
   if (name === 'log_mirror_entry') {
     const type = args.type;
     const content = String(args.content || '').trim();
@@ -251,7 +249,7 @@ async function handleToolCall(env, name, args = {}) {
       throw new Error('type 必须为 experience 或 thought');
     }
 
-    const { gistId, state } = await readGistState(env);
+    const state = await store.readState();
     const now = new Date().toISOString();
     let entry;
 
@@ -276,7 +274,7 @@ async function handleToolCall(env, name, args = {}) {
       state.thoughts.unshift(entry);
     }
 
-    await writeGistState(env, gistId, state);
+    await store.writeState(state);
     const hint = buildHeartbeatHint(state);
     return {
       content: [
@@ -289,7 +287,7 @@ async function handleToolCall(env, name, args = {}) {
   }
 
   if (name === 'read_mirror_timeline') {
-    const { state } = await readGistState(env);
+    const state = await store.readState();
     const items = getTimelineItems(state, args.days ?? 7, args.type || 'all', args.limit ?? 40);
     return {
       content: [{ type: 'text', text: JSON.stringify({ count: items.length, items }, null, 2) }]
@@ -297,7 +295,7 @@ async function handleToolCall(env, name, args = {}) {
   }
 
   if (name === 'update_mirror_summary') {
-    const { gistId, state } = await readGistState(env);
+    const state = await store.readState();
     const now = new Date().toISOString();
     const updated = [];
 
@@ -330,7 +328,7 @@ async function handleToolCall(env, name, args = {}) {
     }
 
     state.meta.lastMcpSummaryAt = now;
-    await writeGistState(env, gistId, state);
+    await store.writeState(state);
     return {
       content: [
         {
@@ -347,7 +345,7 @@ async function handleToolCall(env, name, args = {}) {
       throw new Error('title、statement、source_quote 均为必填项');
     }
 
-    const { gistId, state } = await readGistState(env);
+    const state = await store.readState();
     const now = new Date().toISOString();
     const year = new Date().getUTCFullYear();
     let msg = '';
@@ -462,12 +460,12 @@ async function handleToolCall(env, name, args = {}) {
     }
 
     state.meta.lastMcpEvolutionAt = now;
-    await writeGistState(env, gistId, state);
-    return { content: [{ type: 'text', text: `${msg}，已同步至私有 Gist。` }] };
+    await store.writeState(state);
+    return { content: [{ type: 'text', text: `${msg}，已同步保存。` }] };
   }
 
   if (name === 'query_evolution') {
-    const { state } = await readGistState(env);
+    const state = await store.readState();
     const snapshot = getEvolutionSnapshot(state, args.domain || 'all');
     return {
       content: [{ type: 'text', text: JSON.stringify(snapshot, null, 2) }]
@@ -477,7 +475,7 @@ async function handleToolCall(env, name, args = {}) {
   throw new Error(`未知工具：${name}`);
 }
 
-export async function handleMcpJsonRpc(env, req) {
+export async function handleMcpJsonRpc(store, req) {
   const { id, method, params } = req || {};
 
   if (method === 'initialize') {
@@ -506,7 +504,7 @@ export async function handleMcpJsonRpc(env, req) {
 
   if (method === 'tools/call') {
     try {
-      const result = await handleToolCall(env, params?.name, params?.arguments || {});
+      const result = await handleToolCall(store, params?.name, params?.arguments || {});
       return { jsonrpc: '2.0', id, result };
     } catch (err) {
       return {
@@ -526,7 +524,7 @@ export async function handleMcpJsonRpc(env, req) {
 
   if (method === 'resources/read') {
     const uri = params?.uri;
-    const { state } = await readGistState(env);
+    const state = await store.readState();
     if (uri === 'almanac://mirror/recent') {
       const items = getTimelineItems(state, 3, 'all', 30);
       return {

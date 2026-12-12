@@ -140,6 +140,29 @@ function getThoughtValence(t) {
   return 'neutral';
 }
 
+const EXP_CATEGORY_META = {
+  work: { label: '工作', color: 'var(--exp-work)' },
+  life: { label: '日常', color: 'var(--exp-life)' },
+  health: { label: '健康', color: 'var(--exp-health)' },
+  food: { label: '饮食', color: 'var(--exp-food)' },
+  rel: { label: '关系', color: 'var(--exp-rel)' }
+};
+
+const THOUGHT_VALENCE_META = {
+  positive: { label: '积极', color: 'var(--thought-pos)' },
+  neutral: { label: '平静', color: 'var(--thought-neu)' },
+  negative: { label: '低落', color: 'var(--thought-neg)' }
+};
+
+const DONE_COLOR_VARS = {
+  work: 'var(--exp-work)',
+  create: 'var(--thought-pos)',
+  mind: 'var(--exp-food)',
+  health: 'var(--exp-health)',
+  life: 'var(--exp-life)',
+  rel: 'var(--exp-rel)'
+};
+
 function getExpCategoryKey(cat) {
   const s = String(cat || '');
   if (/工作|学习|职业|项目|创作/.test(s)) return 'work';
@@ -147,6 +170,23 @@ function getExpCategoryKey(cat) {
   if (/饮食|吃|餐|美食/.test(s)) return 'food';
   if (/关系|社交|朋友|家人|恋/.test(s)) return 'rel';
   return 'life';
+}
+
+function getExpCategoryInfo(cat) {
+  const key = getExpCategoryKey(cat);
+  const meta = EXP_CATEGORY_META[key] || EXP_CATEGORY_META.life;
+  const raw = String(cat || '').trim();
+  return { key, label: raw || meta.label, color: meta.color };
+}
+
+function getThoughtValenceInfo(t) {
+  const valence = getThoughtValence(t);
+  const meta = THOUGHT_VALENCE_META[valence] || THOUGHT_VALENCE_META.neutral;
+  return { valence, label: meta.label, color: meta.color };
+}
+
+function colorTipAttrs(label, colorVar, isBar = false) {
+  return `data-color-tip="${esc(label)}" data-color-var="${esc(colorVar)}"${isBar ? ' data-color-bar="1"' : ''}`;
 }
 
 function getDayBucket(isoStr) {
@@ -289,6 +329,7 @@ function renderMirror() {
       kind: 'experience',
       id: e.id,
       text: e.summary,
+      category: e.category || '',
       catKey: getExpCategoryKey(e.category),
       meta: e.occurred_at,
       startedAt: e.started_at || '',
@@ -366,6 +407,12 @@ function renderMirror() {
             ? formatBucketTimeRange(it.startedAt || it.details[0]?.created_at, it.sortKey, it.meta, it.dayBucket)
             : formatBucketTime(it.sortKey, it.meta, it.dayBucket);
           const vClass = it.kind === 'thought' ? ` thought-${it.valence || 'neutral'}` : ` exp-${it.catKey || 'life'}`;
+          const itemColorInfo =
+            it.kind === 'experience'
+              ? getExpCategoryInfo(it.category || it.catKey)
+              : THOUGHT_VALENCE_META[it.valence || 'neutral'] || THOUGHT_VALENCE_META.neutral;
+          const dotTip = colorTipAttrs(itemColorInfo.label, itemColorInfo.color);
+          const barTip = colorTipAttrs(itemColorInfo.label, itemColorInfo.color, true);
           const dotCls =
             (it.kind === 'experience' ? `exp exp-${it.catKey || 'life'}` : `thought thought-${it.valence || 'neutral'}`) +
             (isThread ? ' is-thread' : '');
@@ -377,7 +424,10 @@ function renderMirror() {
             const arcDotsHtml =
               it.kind === 'thought'
                 ? `<span class="thread-arc-dots" onclick="event.stopPropagation();toggleThread('${it.id}')">${it.details
-                    .map(d => `<span class="arc-dot thought-${getThoughtValence(d)}"></span>`)
+                    .map(d => {
+                      const dInfo = getThoughtValenceInfo(d);
+                      return `<span class="arc-dot thought-${dInfo.valence}" ${colorTipAttrs(dInfo.label, dInfo.color)}></span>`;
+                    })
                     .join('')}</span>`
                 : '';
             const toggleBtn = `<button type="button" class="link-btn thread-toggle" aria-label="展开或收起细节" onclick="event.stopPropagation();toggleThread('${it.id}')"><span data-thread-icon="${it.id}" class="thread-chevron-wrap${isThreadOpen ? ' open' : ''}">${CHEVRON_SVG}</span></button>`;
@@ -386,13 +436,17 @@ function renderMirror() {
             const detailRows = it.details
               .map(d => {
                 const dText = it.kind === 'experience' ? d.summary || '' : d.text || '';
+                const dInfo =
+                  it.kind === 'experience'
+                    ? getExpCategoryInfo(d.category || it.category)
+                    : getThoughtValenceInfo(d);
                 const dDotCls =
                   it.kind === 'experience'
-                    ? `exp-${getExpCategoryKey(d.category)}`
-                    : `thought-${getThoughtValence(d)}`;
+                    ? `exp-${dInfo.key}`
+                    : `thought-${dInfo.valence}`;
                 const dTime = extractHHMM(d.created_at, d.occurred_at);
                 const dSwipeAction = `<div class="swipe-actions"><button class="swipe-del-icon" aria-label="删除" onclick="event.stopPropagation();deleteDetailItem('${col}','${it.id}','${d.id}')">${TRASH_SVG}</button></div>`;
-                return `<div class="swipe-wrap thread-detail-swipe">${dSwipeAction}<div class="thread-detail-row"><span class="thread-detail-dot ${dDotCls}"></span><div class="thread-detail-body"><div class="thread-detail-text" onclick="event.stopPropagation();startDetailEdit(this,'${col}','${it.id}','${d.id}')">${esc(
+                return `<div class="swipe-wrap thread-detail-swipe">${dSwipeAction}<div class="thread-detail-row"><span class="thread-detail-dot ${dDotCls}" ${colorTipAttrs(dInfo.label, dInfo.color)}></span><div class="thread-detail-body"><div class="thread-detail-text" onclick="event.stopPropagation();startDetailEdit(this,'${col}','${it.id}','${d.id}')">${esc(
                   dText
                 )}</div><div class="thread-detail-meta"><span>${esc(
                   dTime
@@ -409,7 +463,8 @@ function renderMirror() {
             breakHtml = `<div class="timeline-day-break"><span>${it.dayBucket}</span></div>`;
           }
 
-          const swipeCard = `<div class="swipe-wrap${vClass}">${swipeAction}<div class="dual-entry">${textHtml}<div class="dual-entry-meta">${
+          const colorBarHtml = `<span class="entry-color-bar" ${barTip}></span>`;
+          const swipeCard = `<div class="swipe-wrap${vClass}">${colorBarHtml}${swipeAction}<div class="dual-entry">${textHtml}<div class="dual-entry-meta">${
             timelineFocus !== 'both' || it.kind === 'thought'
               ? `<span>${esc(timeStr)}</span>${threadMetaExtra}${delBtn}`
               : `${delBtn}${threadMetaExtra}<span>${esc(timeStr)}</span>`
@@ -417,11 +472,11 @@ function renderMirror() {
 
           let rowHtml = '';
           if (timelineFocus !== 'both') {
-            rowHtml = `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell single">${swipeCard}</div></div>`;
+            rowHtml = `<div class="dual-row single"><div class="dual-axis-node"><span class="axis-dot ${dotCls}" ${dotTip}></span></div><div class="dual-cell single">${swipeCard}</div></div>`;
           } else if (it.kind === 'experience') {
-            rowHtml = `<div class="dual-row"><div class="dual-cell left">${swipeCard}</div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right empty"></div></div>`;
+            rowHtml = `<div class="dual-row"><div class="dual-cell left">${swipeCard}</div><div class="dual-axis-node"><span class="axis-dot ${dotCls}" ${dotTip}></span></div><div class="dual-cell right empty"></div></div>`;
           } else {
-            rowHtml = `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot ${dotCls}"></span></div><div class="dual-cell right">${swipeCard}</div></div>`;
+            rowHtml = `<div class="dual-row"><div class="dual-cell left empty"></div><div class="dual-axis-node"><span class="axis-dot ${dotCls}" ${dotTip}></span></div><div class="dual-cell right">${swipeCard}</div></div>`;
           }
           return `${breakHtml}${rowHtml}`;
         })
@@ -492,12 +547,18 @@ function renderMirror() {
       const groups = Array.from(groupMap.values()).sort((a, b) => b.items.length - a.items.length);
 
       const propBar = `<div class="done-prop-bar">${groups
-        .map(g => `<div class="done-prop-seg done-bg-${g.key}" style="flex:${g.items.length};"></div>`)
+        .map(g => {
+          const cVar = DONE_COLOR_VARS[g.key] || DONE_COLOR_VARS.life;
+          return `<div class="done-prop-seg done-bg-${g.key}" style="flex:${g.items.length};" ${colorTipAttrs(`${g.label} · ${g.items.length} 项`, cVar)}></div>`;
+        })
         .join('')}</div>`;
 
       const groupsHtml = groups
         .map(g => {
-          const beads = g.items.map(() => `<span class="done-bead done-bg-${g.key}"></span>`).join('');
+          const cVar = DONE_COLOR_VARS[g.key] || DONE_COLOR_VARS.life;
+          const gDotTip = colorTipAttrs(g.label, cVar);
+          const gBarTip = colorTipAttrs(g.label, cVar, true);
+          const beads = g.items.map(() => `<span class="done-bead done-bg-${g.key}" ${gDotTip}></span>`).join('');
           const rows = g.items
             .map(
               d => `
@@ -517,10 +578,10 @@ function renderMirror() {
           return `
         <div class="done-domain-block">
           <div class="done-domain-head">
-            <span class="done-domain-label"><span class="done-domain-dot done-bg-${g.key}"></span>${esc(g.label)}</span>
+            <span class="done-domain-label"><span class="done-domain-dot done-bg-${g.key}" ${gDotTip}></span>${esc(g.label)}</span>
             <span class="done-beads">${beads}</span>
           </div>
-          <div class="done-domain-items done-border-${g.key}">${rows}</div>
+          <div class="done-domain-items done-border-${g.key}"><span class="done-color-bar" ${gBarTip}></span>${rows}</div>
         </div>`;
         })
         .join('');
@@ -564,7 +625,7 @@ function renderModelList() {
                 .map(
                   (r, idx) => `
                 <div class="evo-step ${idx === 0 ? 'current' : 'past'}">
-                  <span class="evo-step-dot belief"></span>
+                  <span class="evo-step-dot belief" ${colorTipAttrs(idx === 0 ? '当前信念' : '历史信念', idx === 0 ? 'var(--belief)' : 'var(--muted)')}></span>
                   <div class="evo-step-text">${esc(r.statement)}</div>
                   <div class="evo-step-meta">${esc(formatLocalTime(r.created_at))}</div>
                   ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
@@ -604,7 +665,7 @@ function renderModelList() {
                 .map(
                   (r, idx) => `
                 <div class="evo-step ${idx === 0 ? 'current' : 'past'}">
-                  <span class="evo-step-dot goal"></span>
+                  <span class="evo-step-dot goal" ${colorTipAttrs(idx === 0 ? '当前目标' : '历史目标', idx === 0 ? 'var(--goal)' : 'var(--muted)')}></span>
                   <div class="evo-step-text">${esc(r.vision)}</div>
                   <div class="evo-step-meta">${esc(formatLocalTime(r.created_at))}</div>
                   ${r.source_quote ? `<div class="evo-quote">“${esc(r.source_quote)}”</div>` : ''}
@@ -623,7 +684,7 @@ function renderModelList() {
             .map(
               p => `
             <div class="evo-step current">
-              <span class="evo-step-dot principle"></span>
+              <span class="evo-step-dot principle" ${colorTipAttrs('原则', 'var(--principle)')}></span>
               <div class="row-between">
                 <div class="evo-step-text"><strong>${esc(p.title)}</strong>${p.description && p.description !== p.title ? ` — ${esc(p.description)}` : ''}</div>
                 <button class="link-btn evo-del" onclick="deleteItem('principles','${p.id}')">删除</button>
@@ -642,7 +703,7 @@ function renderModelList() {
             .map(
               h => `
             <div class="evo-step current">
-              <span class="evo-step-dot habit"></span>
+              <span class="evo-step-dot habit" ${colorTipAttrs('习惯', 'var(--habit)')}></span>
               <div class="row-between">
                 <div class="evo-step-text"><strong>${esc(h.name)}</strong></div>
                 <button class="link-btn evo-del" onclick="deleteItem('habits','${h.id}')">删除</button>
@@ -930,6 +991,86 @@ let handledOAuthCallback = false;
 })();
 
 renderAll();
+
+// Floating category tooltip on hover for colored dots and vertical bars
+(() => {
+  if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
+  const tip = document.createElement('div');
+  tip.id = 'color-tooltip';
+  tip.className = 'color-tooltip';
+  tip.setAttribute('role', 'tooltip');
+  tip.innerHTML = '<span class="color-tip-dot"></span><span class="color-tip-text"></span>';
+  document.body.appendChild(tip);
+
+  const tipDot = tip.querySelector('.color-tip-dot');
+  const tipText = tip.querySelector('.color-tip-text');
+  let activeEl = null;
+
+  function positionTip(el, clientY) {
+    const rect = el.getBoundingClientRect();
+    const isBar = el.dataset.colorBar === '1' && rect.height > 22;
+    let x = rect.left + rect.width / 2;
+    let y = isBar && typeof clientY === 'number' ? clientY - 12 : rect.top - 9;
+    let below = false;
+
+    if (y < 38) {
+      below = true;
+      y = isBar && typeof clientY === 'number' ? clientY + 18 : rect.bottom + 9;
+    }
+
+    const pad = 12;
+    const halfW = (tip.offsetWidth || 64) / 2;
+    x = Math.max(pad + halfW, Math.min(window.innerWidth - pad - halfW, x));
+
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
+    tip.classList.toggle('below', below);
+  }
+
+  function showTip(el, e) {
+    const label = el.dataset.colorTip;
+    if (!label) return;
+    activeEl = el;
+    tipText.textContent = label;
+    tipDot.style.background = el.dataset.colorVar || 'var(--muted)';
+    tip.classList.add('visible');
+    positionTip(el, e?.clientY);
+  }
+
+  function hideTip() {
+    activeEl = null;
+    tip.classList.remove('visible');
+  }
+
+  document.addEventListener('mouseover', e => {
+    const target = e.target.closest?.('[data-color-tip]');
+    if (target) {
+      showTip(target, e);
+    } else if (activeEl) {
+      hideTip();
+    }
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!activeEl) return;
+    if (!activeEl.isConnected) {
+      hideTip();
+      return;
+    }
+    if (activeEl.dataset.colorBar === '1') {
+      positionTip(activeEl, e.clientY);
+    }
+  });
+
+  document.addEventListener('mouseout', e => {
+    if (!activeEl) return;
+    const to = e.relatedTarget?.closest?.('[data-color-tip]');
+    if (!to) hideTip();
+  });
+
+  window.addEventListener('scroll', hideTip, { passive: true });
+  document.addEventListener('pointerdown', hideTip, { passive: true });
+})();
 
 // Quietly sync from Google Drive on startup & whenever returning to the app
 let lastAutoPullAt = 0;

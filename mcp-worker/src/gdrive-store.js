@@ -52,7 +52,8 @@ async function findOrCreateAppDataFile(accessToken) {
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!listRes.ok) {
-    throw new Error(`查询 Google Drive 失败（HTTP ${listRes.status}）`);
+    const errBody = await listRes.text().catch(() => '');
+    throw new Error(`查询 Google Drive 失败（HTTP ${listRes.status}）${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
   }
   const listData = await listRes.json();
   if (Array.isArray(listData.files) && listData.files.length > 0) {
@@ -84,7 +85,8 @@ async function findOrCreateAppDataFile(accessToken) {
     }
   );
   if (!createRes.ok) {
-    throw new Error(`初始化 Google Drive 数据文件失败（HTTP ${createRes.status}）`);
+    const errBody = await createRes.text().catch(() => '');
+    throw new Error(`初始化 Google Drive 数据文件失败（HTTP ${createRes.status}）${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
   }
   const created = await createRes.json();
   return created.id;
@@ -106,7 +108,10 @@ export function createGoogleDriveStore(env, refreshToken) {
       const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
-      if (!res.ok) throw new Error(`读取 Google Drive 数据失败（HTTP ${res.status}）`);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`读取 Google Drive 数据失败（HTTP ${res.status}）${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
+      }
       const text = await res.text();
       let parsed = {};
       if (text) {
@@ -145,7 +150,10 @@ export function createGoogleDriveStore(env, refreshToken) {
           body: JSON.stringify(sanitizeState(state), null, 2)
         }
       );
-      if (!res.ok) throw new Error(`写入 Google Drive 失败（HTTP ${res.status}）`);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`写入 Google Drive 失败（HTTP ${res.status}）${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
+      }
       return state;
     }
   };

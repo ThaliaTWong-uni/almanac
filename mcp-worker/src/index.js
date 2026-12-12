@@ -257,7 +257,7 @@ export default {
         }
         return jsonRes({ error: 'Method Not Allowed' }, 405);
       } catch (err) {
-        return jsonRes({ ok: false, error: err.message }, 500);
+        return jsonRes({ ok: false, error: err.message, message: err.message }, 500);
       }
     }
 
@@ -301,7 +301,7 @@ export default {
       try {
         return await handleQuickCapture(request, store);
       } catch (err) {
-        return jsonRes({ ok: false, error: err.message }, 500);
+        return jsonRes({ ok: false, error: err.message, message: err.message }, 500);
       }
     }
 

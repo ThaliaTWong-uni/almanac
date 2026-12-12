@@ -118,7 +118,8 @@ function cleanToken(t) {
 async function readGhError(res) {
   try {
     const data = await res.json();
-    if (data?.message) return `HTTP ${res.status}: ${data.message}`;
+    const msg = data?.message || data?.error;
+    if (msg) return `HTTP ${res.status}: ${msg}`;
   } catch {
     // ignore parse error
   }

@@ -1121,6 +1121,7 @@ LocalEngine.setSyncListener(status => {
 });
 
 // Handle Google OAuth callback hash (#gd_token=...&gd_email=...)
+let handledOAuthCallback = false;
 (() => {
   const hash = window.location.hash || '';
   if (!hash.includes('gd_token=') && !hash.includes('gd_error=')) return;
@@ -1130,6 +1131,7 @@ LocalEngine.setSyncListener(status => {
   const gdError = params.get('gd_error');
   history.replaceState(null, '', window.location.pathname + window.location.search);
   if (gdToken) {
+    handledOAuthCallback = true;
     const res = LocalEngine.setGoogleDriveSession({ token: gdToken, email: gdEmail });
     appState = res.state;
     renderAll();
@@ -1205,4 +1207,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') quietPullOnFocus();
 });
 
-quietPullOnFocus();
+if (!handledOAuthCallback) {
+  quietPullOnFocus();
+}

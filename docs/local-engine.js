@@ -209,11 +209,16 @@ async function pushStateToGoogleDrive() {
   }
 }
 
+let isPullingDrive = false;
+
 async function pullOrSyncWithGoogleDrive() {
   const local = loadState();
   const token = cleanToken(local.settings?.googleDriveToken);
   if (!token) return { synced: false, state: local };
+  if (isPullingDrive) return { synced: false, state: local };
+  isPullingDrive = true;
 
+  try {
   onSyncStatusChange('同步中…');
   const res = await fetch(`${CLOUD_WORKER_BASE}/api/drive/state`, {
     headers: { Authorization: `Bearer ${token}` }
@@ -292,6 +297,9 @@ async function pullOrSyncWithGoogleDrive() {
 
   const pushed = await pushStateToGoogleDrive();
   return { synced: true, direction: 'push', state: pushed || local };
+  } finally {
+    isPullingDrive = false;
+  }
 }
 
 async function findOrCreateMeridianGist(token, state) {

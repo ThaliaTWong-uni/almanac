@@ -51,7 +51,7 @@ async function findOrCreateAlmanacFolder(accessToken) {
     `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
   );
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`,
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime&fields=files(id,name)&pageSize=5`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!res.ok) {
